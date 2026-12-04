@@ -967,12 +967,35 @@ class WaveManager:
 
     MAX_PICKERS_POR_WAVE = 3   # tope de pickers simultáneos por wave
 
-    def _wave_stop_count(self, wave: "Wave") -> int:
-        """Cantidad de celdas de rack distintas que visita la wave."""
-        celdas = set()
+    def _wave_stop_requirements(self, wave: "Wave") -> list[float]:
+        """Peso mínimo requerido por cada celda de rack distinta de la wave, ordenado."""
+        req_por_celda: dict[tuple[int, int], float] = {}
         for item in wave.get_items():
-            celdas.add((item.product.x, item.product.y))
-        return len(celdas)
+            celda = (item.product.x, item.product.y)
+            peso = item.total_weight
+            if celda not in req_por_celda or peso > req_por_celda[celda]:
+                req_por_celda[celda] = peso
+        return sorted(req_por_celda.values())
+
+    def _can_join_wave(
+        self, wave: "Wave", candidate: Picker, stop_reqs: list[float]
+    ) -> bool:
+        """
+        True si al sumar `candidate` a `wave.pickers` cada picker puede tomar
+        al menos una parada distinta dentro de su capacidad de carga y todas
+        las paradas entran en el picker más capaz del grupo.
+        """
+        n_pickers = len(wave.pickers) + 1
+        if len(stop_reqs) < n_pickers:
+            return False
+
+        capacidades = sorted(
+            [p.capacidad_carga_kg for p in wave.pickers] + [candidate.capacidad_carga_kg]
+        )
+        if stop_reqs[-1] > capacidades[-1]:
+            return False
+
+        return all(cap >= req for cap, req in zip(capacidades, stop_reqs))
 
     def _assign_extra_pickers(
         self, libres: list[Picker], waves_asignadas: list["Wave"]
@@ -984,24 +1007,26 @@ class WaveManager:
           1. La wave tiene al menos (n_pickers_actuales + 1) celdas de rack
              distintas, garantizando al menos 1 parada por picker.
           2. La wave no supera MAX_PICKERS_POR_WAVE.
+          3. El picker puede levantar al menos una parada disponible sin
+             dejar paradas imposibles de cubrir por el equipo.
 
         Las waves se recorren en orden descendente de paradas y en rondas
         sucesivas, de modo que la distribución sea equitativa cuando hay
         más pickers sobrantes que waves candidatas. A cada wave se le manda
-        el picker sobrante más cercano (mismo criterio que en assign_pickers;
-        acá no se mira la capacidad porque el refuerzo lleva solo una parte).
+        el picker sobrante más cercano entre los que cumplen (3).
         """
-        # Precalcular paradas para no repetir la operación en cada ronda
+        # Precalcular paradas y requisitos para no repetir en cada ronda
         waves_por_carga = []
         for wave in waves_asignadas:
-            waves_por_carga.append((self._wave_stop_count(wave), wave))
+            reqs = self._wave_stop_requirements(wave)
+            waves_por_carga.append((len(reqs), reqs, wave))
         waves_por_carga.sort(key=lambda t: -t[0])
 
         sobrantes = list(libres)
         hubo_asignacion = True
         while sobrantes and hubo_asignacion:
             hubo_asignacion = False
-            for n_stops, wave in waves_por_carga:
+            for n_stops, stop_reqs, wave in waves_por_carga:
                 if not sobrantes:
                     break
                 if len(wave.pickers) >= self.MAX_PICKERS_POR_WAVE:
@@ -1009,7 +1034,13 @@ class WaveManager:
                 # Cada picker debe tener al menos 1 parada tras agregar el extra
                 if n_stops < len(wave.pickers) + 1:
                     continue
-                extra = self._closest_picker(sobrantes, wave)
+                elegibles = [
+                    p for p in sobrantes
+                    if self._can_join_wave(wave, p, stop_reqs)
+                ]
+                if not elegibles:
+                    continue
+                extra = self._closest_picker(elegibles, wave)
                 if extra is None:
                     continue
                 wave.assign_picker(extra)

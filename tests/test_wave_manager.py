@@ -406,11 +406,29 @@ class TestPickerMasCercano(unittest.TestCase):
         self.assertEqual(wave.picker.picker_id, "PK_CERCA")
 
     def test_la_capacidad_sigue_siendo_un_filtro(self):
-        # El cercano no puede cargar la wave: se elige el otro aunque esté lejos.
+        # El cercano no puede cargar la wave ni ninguno de sus ítems: se elige
+        # el otro y el cercano tampoco queda como refuerzo.
         wm = self._manager([("PK_CERCA", 0.5), ("PK_LEJOS", 100.0)])
         self._poner(wm, {"PK_CERCA": self.cerca, "PK_LEJOS": self.lejos})
         waves = wm.generate_waves()
-        self.assertEqual(waves[0].picker.picker_id, "PK_LEJOS")
+        self.assertEqual([p.picker_id for p in waves[0].pickers], ["PK_LEJOS"])
+
+    def test_refuerzo_ignora_picker_que_no_puede_levantar_ningun_item(self):
+        # PED_03 tiene ítems de 1.5, 2.1 y 9.8 kg. PK_MUY_CHICO (0.5 kg) está
+        # más cerca, pero no puede levantar nada: debe elegirse PK_MEDIO (50 kg).
+        wm = self._manager([("PK_GRANDE", 100.0), ("PK_MUY_CHICO", 0.5), ("PK_MEDIO", 50.0)])
+        self._poner(wm, {"PK_GRANDE": self.cerca, "PK_MUY_CHICO": self.cerca, "PK_MEDIO": self.lejos})
+        wave = wm.generate_waves()[0]
+        self.assertEqual([p.picker_id for p in wave.pickers], ["PK_GRANDE", "PK_MEDIO"])
+
+    def test_refuerzo_no_asigna_mas_pickers_chicos_que_paradas_compatibles(self):
+        # PED_03 tiene 3 paradas (1.5, 2.1, 9.8 kg). Solo 1 parada entra en
+        # pickers de 2.0 kg, así que solo uno de los dos chicos puede sumarse.
+        wm = self._manager([("PK_GRANDE", 100.0), ("PK_CHICO_1", 2.0), ("PK_CHICO_2", 2.0)])
+        self._poner(wm, {"PK_GRANDE": self.cerca, "PK_CHICO_1": self.cerca, "PK_CHICO_2": self.cerca})
+        wave = wm.generate_waves()[0]
+        self.assertEqual(len(wave.pickers), 2)
+        self.assertEqual(wave.pickers[0].picker_id, "PK_GRANDE")
 
     def test_empate_de_distancia_gana_el_mas_chico(self):
         wm = self._manager([("PK_GRANDE", 150.0), ("PK_CHICO", 100.0)])

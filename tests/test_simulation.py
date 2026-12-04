@@ -250,6 +250,33 @@ class TestChoquesEnTodosLosEscenarios(unittest.TestCase):
             self.assertEqual(wave.status, WaveStatus.COMPLETADA)
         self._revisar(sim, frames, "niveles_z con 5 pickers")
 
+    def test_picker_sin_capacidad_no_traba_simulacion(self):
+        # PED_03 tiene ítems de 1.5, 2.1 y 9.8 kg.
+        # 1) Un picker de 0.5 kg no puede levantar ningún ítem: no debe asignarse
+        #    y la simulación debe terminar sin errores.
+        # 2) Un picker de 2.0 kg solo puede levantar el ítem de 1.5 kg: el reparto
+        #    de paradas debe darle ese ítem y no los más pesados.
+        with open("scenarios/escenario_basico.json", "r", encoding="utf-8") as f:
+            base = json.load(f)
+
+        for cap_extra, debe_asignarse in ((0.5, False), (2.0, True)):
+            with self.subTest(cap_extra=cap_extra):
+                data = json.loads(json.dumps(base))
+                data["pedidos"] = [data["pedidos"][2]]
+                data["pickers"] = [
+                    {"id": "PK_GRANDE", "posicion_inicial": {"x": 1, "y": 3}, "capacidad_carga_kg": 100.0},
+                    {"id": "PK_EXTRA", "posicion_inicial": {"x": 2, "y": 3}, "capacidad_carga_kg": cap_extra},
+                ]
+                sim, wm, frames = self._correr(data, "por_pedido", "cercania")
+                self.assertIsNone(sim.error)
+                self.assertEqual(wm.get_waves()[0].status, WaveStatus.COMPLETADA)
+                ids_usados = [p.picker_id for p in wm.get_waves()[0].pickers]
+                if debe_asignarse:
+                    self.assertIn("PK_EXTRA", ids_usados)
+                else:
+                    self.assertEqual(ids_usados, ["PK_GRANDE"])
+                self._revisar(sim, frames, f"capacidad extra {cap_extra}")
+
 
 if __name__ == "__main__":
     unittest.main()
