@@ -795,6 +795,7 @@ def generate_scenario(
     # 5. Pedidos
     # ------------------------------------------------------------------
     max_items = min(max_productos_por_pedido, cantidad_productos)
+    max_cantidad = min(3, wave_max_productos)
     pedidos = []
     demanda = {p["id"]: 0 for p in productos}
     for i in range(cantidad_pedidos):
@@ -803,7 +804,7 @@ def generate_scenario(
         items = []
         for indice in indices:
             producto_id = productos[indice]["id"]
-            cantidad = rng.randint(1, 3)
+            cantidad = rng.randint(1, max_cantidad)
             items.append({"producto_id": producto_id, "cantidad": cantidad})
             demanda[producto_id] += cantidad
         pedidos.append({

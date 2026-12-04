@@ -46,8 +46,8 @@ class OrderItem:
     """
 
     def __init__(self, product: Product, cantidad: int):
-        if cantidad <= 0:
-            raise ValueError("La cantidad solicitada debe ser mayor a 0.")
+        if isinstance(cantidad, bool) or not isinstance(cantidad, int) or cantidad <= 0:
+            raise ValueError("La cantidad solicitada debe ser un entero mayor a 0.")
         self.product = product
         self.cantidad = cantidad
         self.wave = None
@@ -85,9 +85,9 @@ class Order:
     MAX_PRIORIDAD = 5
 
     def __init__(self, order_id: str, items: list[OrderItem], prioridad: int):
-        if prioridad < self.MIN_PRIORIDAD or prioridad > self.MAX_PRIORIDAD:
+        if isinstance(prioridad, bool) or not isinstance(prioridad, int) or prioridad < self.MIN_PRIORIDAD or prioridad > self.MAX_PRIORIDAD:
             raise ValueError(
-                f"La prioridad debe estar entre {self.MIN_PRIORIDAD} y "
+                f"La prioridad debe ser un entero entre {self.MIN_PRIORIDAD} y "
                 f"{self.MAX_PRIORIDAD}: recibido={prioridad}"
             )
         if len(items) == 0:

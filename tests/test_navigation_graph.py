@@ -9,7 +9,7 @@ from models.product import Product
 from models.simulation import Simulation
 from models.wave import Wave, WaveStatus
 from models.wave_manager import WaveManager
-from models.warehouse import Warehouse
+from models.warehouse import Aisle, DispatchZone, Door, Picker, Rack, Warehouse
 
 
 class TestNavigationGraph(unittest.TestCase):
@@ -161,6 +161,33 @@ class TestCapacidadOperativa(unittest.TestCase):
             manager.generate_waves(estrategia_wave="solo_cercania")
 
         self.assertIn("ninguno puede operar", str(contexto.exception))
+
+    def test_picker_en_corredor_de_entrada_no_borra_warehouse(self):
+        wh = Warehouse("WH_FEEDER", 10, 8)
+        wh.add_door(Door("D1", (5, 0), "OUTBOUND"))
+        wh.add_dispatch_zone(DispatchZone("Z1", "D1", 4, 1, 2, 1, 500.0))
+        wh.add_rack(Rack("R1", 5, 4, 2, 2))
+        # Corredor de entrada unidireccional hacia el este en x=0..2, y=2
+        wh.add_aisle(Aisle("FEED", 0, 2, 3, 1, "E"))
+        # Bloquear retorno al corredor FEED desde arriba y abajo dejando un bucle en x>=3
+        wh.add_aisle(Aisle("BAR_N", 0, 3, 3, 1, "S"))
+        wh.add_aisle(Aisle("BAR_S", 0, 1, 3, 1, "N"))
+        p1 = Product("P1", "Prod", "R1", [5, 4, 1], 10, 2.0)
+        wh.add_product(p1)
+        wh.add_picker(Picker("PK1", (0, 2), 50.0))
+        wh.seal()
+
+        nav = generate_navigation_graph(wh)
+        self.assertIn((5, 2), nav.nodes())
+        self.assertIn((0, 2), nav.nodes())
+
+        o1 = Order("O1", [OrderItem(p1, 1)], 5)
+        wm = WaveManager(warehouse=wh, orders=[o1], graph=nav)
+        wm.generate_waves()
+        sim = Simulation(wh, wm, max_ticks=200)
+        sim.run()
+        self.assertIsNone(sim.error)
+        self.assertEqual(wm.get_waves()[0].status, WaveStatus.COMPLETADA)
 
 
 if __name__ == "__main__":

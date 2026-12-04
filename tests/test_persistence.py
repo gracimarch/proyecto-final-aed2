@@ -156,6 +156,32 @@ class TestRutaValidar(unittest.TestCase):
                              content_type="text/plain")
         self.assertEqual(r.status_code, 400)
 
+    def test_wave_item_index_fuera_de_rango_devuelve_invalido(self):
+        self.data["waves"] = [{
+            "wave_id": "W_BAD",
+            "max_pedidos": 3,
+            "max_productos": 10,
+            "status": "ABIERTA",
+            "picker_ids": [],
+            "entries": [{"order_id": "PED_01", "item_indices": [999]}],
+        }]
+        r = self.client.post("/api/escenario/validar", json=self.data)
+        self.assertEqual(r.status_code, 200)
+        cuerpo = r.get_json()
+        self.assertFalse(cuerpo["valido"])
+        self.assertGreater(len(cuerpo["errores"]), 0)
+
+    def test_api_maneja_tipos_invalidos_sin_500(self):
+        for ruta, payload in (
+            ("/api/waves/generate", {"warehouse": "mal"}),
+            ("/api/simulacion", {"escenario": "mal"}),
+            ("/api/routes/plan", {"escenario": {}, "wave_id": "W1"}),
+        ):
+            with self.subTest(ruta=ruta):
+                r = self.client.post(ruta, json=payload)
+                self.assertEqual(r.status_code, 400)
+                self.assertIn("error", r.get_json())
+
 
 class TestContinuarSimulacion(unittest.TestCase):
     """

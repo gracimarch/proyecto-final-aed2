@@ -473,6 +473,56 @@ class TestValidacionDeStock(unittest.TestCase):
         en_waves = {id(item) for w in wm.get_waves() for item in w.get_items()}
         self.assertEqual(en_waves & items_sin_stock, set())
 
+    def test_stock_insuficiente_asigna_por_prioridad(self):
+        wh = Warehouse("WH_STOCK", 10, 8)
+        wh.add_door(Door("D1", (2, 0), "OUTBOUND"))
+        wh.add_dispatch_zone(DispatchZone("Z1", "D1", 1, 1, 2, 1, 500.0))
+        wh.add_rack(Rack("R1", 2, 4, 2, 2))
+        prod = Product("P1", "Limitado", "R1", [2, 4, 1], 10, 1.0)
+        wh.add_product(prod)
+        wh.add_picker(Picker("PK1", (0, 2), 100.0))
+        wh.seal()
+
+        o_alta = Order("O_ALTA", [OrderItem(prod, 6)], 5)
+        o_baja = Order("O_BAJA", [OrderItem(prod, 6)], 1)
+        wm = WaveManager(warehouse=wh, orders=[o_baja, o_alta], max_pedidos=5, max_productos=20)
+        waves = wm.generate_waves()
+
+        self.assertEqual([o.order_id for o, _ in wm.unprocessable_orders], ["O_BAJA"])
+        self.assertEqual([o.order_id for w in waves for o in w.orders], ["O_ALTA"])
+
+    def test_refuerzo_ignora_picker_que_no_alcanza_parada_liviana(self):
+        # S_heavy (50 kg) es alcanzable por PK_SMALL (10 kg), pero S_light (2 kg)
+        # está detrás de un corredor de sentido único al que PK_SMALL no llega.
+        wh = Warehouse("WH_ONEWAY", 10, 8)
+        wh.add_door(Door("D1", (2, 0), "OUTBOUND"))
+        wh.add_dispatch_zone(DispatchZone("Z1", "D1", 1, 1, 2, 1, 500.0))
+        wh.add_rack(Rack("R1", 2, 4, 2, 2))
+        wh.add_rack(Rack("R2", 6, 4, 2, 2))
+        # Pasillo superior hacia el oeste: PK_SMALL en (8, 2) puede ir a R2 pero
+        # si bloqueamos el paso hacia R1 desde el sur y solo dejamos entrada desde (5, 2)
+        # no: hacemos que PK_SMALL esté en una isla que solo alcanza R2? No, si está en isla no es operativo.
+        # En cambio: PK_SMALL está en un feeder de sentido E que solo entra por (6,2) -> (8,2) -> (8,6) -> ...
+        # Mejor: verificar directamente _closest_picker con stop_max_weights!
+        p_light = Product("PL", "Liviano", "R1", [2, 4, 1], 10, 2.0)
+        p_heavy = Product("PH", "Pesado", "R2", [6, 4, 1], 10, 50.0)
+        wh.add_product(p_light)
+        wh.add_product(p_heavy)
+        pk_big = Picker("PK_BIG", (0, 2), 100.0)
+        pk_small = Picker("PK_SMALL", (8, 2), 10.0)
+        wh.add_picker(pk_big)
+        wh.add_picker(pk_small)
+        wh.seal()
+
+        o1 = Order("O1", [OrderItem(p_light, 1), OrderItem(p_heavy, 1)], 5)
+        wm = WaveManager(warehouse=wh, orders=[o1])
+        # Simular tabla de distancias donde PK_SMALL alcanza (6,4) pero no R1
+        wm._tabla_desde_pickers[(8, 2)] = {(5, 4): 2}
+        wave = Wave("W1", 5, 10)
+        wave.add_order(o1)
+        stop_map = wm._wave_stop_weights_map(wave)
+        self.assertIsNone(wm._closest_picker([pk_small], wave, stop_max_weights=stop_map))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -221,17 +221,16 @@ class WaveManager:
 
     def _validate_stock_consistency(self) -> None:
         """
-        Verifica que la suma de unidades requeridas por cada producto a lo
-        largo de TODOS los pedidos pendientes no supere el stock disponible
-        (cantidad_disponible) en los racks del almacén.
+        Verifica que los pedidos pendientes tengan stock disponible suficiente,
+        asignando el stock en orden de prioridad (descontando primero ítems ya
+        comprometidos en waves activas).
 
-        Los pedidos inviables se registran en self.unprocessable_orders con
-        el motivo 'Stock insuficiente en almacén'.
+        Solo los pedidos que superan el stock restante se registran en
+        self.unprocessable_orders con el motivo 'Stock insuficiente en almacén'.
         """
         if self.warehouse is None:
             return
 
-        # Indice de stock disponible por product_id
         stock_disponible: dict[str, int] = {}
         products = (
             self.warehouse.products.values()
@@ -242,33 +241,31 @@ class WaveManager:
             pid = product.product_id
             stock_disponible[pid] = stock_disponible.get(pid, 0) + product.cantidad_disponible
 
-        # Acumular demanda total por producto en pedidos pendientes
-        demanda: dict[str, int] = {}
-        for order in self.get_pending_orders():
-            for item in order.pending_items:
-                pid = item.product.product_id
-                demanda[pid] = demanda.get(pid, 0) + item.cantidad
+        # Descontar stock ya reservado por waves abiertas o en proceso
+        for wave in self.waves:
+            if not wave.is_completed:
+                for item in wave.get_items():
+                    pid = item.product.product_id
+                    stock_disponible[pid] = stock_disponible.get(pid, 0) - item.cantidad
 
-        # Detectar sobredemanda
-        sobredemandados: set[str] = set()
-        for pid, total in demanda.items():
-            disponible = stock_disponible.get(pid, 0)
-            if total > disponible:
-                sobredemandados.add(pid)
-
-        if not sobredemandados:
-            return
-
-        # Registrar cada pedido que referencia un producto sobredemandado
         pedidos_reportados = {o.order_id for o, _ in self.unprocessable_orders}
-        for order in self.get_pending_orders():
+        for order in sorted(self.get_pending_orders(), key=_order_key):
+            # Calcular demanda agregada del propio pedido (por si repite producto)
+            demanda_pedido: dict[str, int] = {}
             for item in order.pending_items:
                 pid = item.product.product_id
-                if pid in sobredemandados and order.order_id not in pedidos_reportados:
-                    motivo = "Stock insuficiente en almacén"
-                    self.unprocessable_orders.append((order, motivo))
-                    pedidos_reportados.add(order.order_id)
-                    break
+                demanda_pedido[pid] = demanda_pedido.get(pid, 0) + item.cantidad
+
+            alcanza = all(
+                stock_disponible.get(pid, 0) >= cant
+                for pid, cant in demanda_pedido.items()
+            )
+            if alcanza:
+                for pid, cant in demanda_pedido.items():
+                    stock_disponible[pid] = stock_disponible.get(pid, 0) - cant
+            elif order.order_id not in pedidos_reportados:
+                self.unprocessable_orders.append((order, "Stock insuficiente en almacén"))
+                pedidos_reportados.add(order.order_id)
 
     # ------------------------------------------------------------------
     # Pedidos y pickers
@@ -741,11 +738,17 @@ class WaveManager:
         Cada wave respeta max_pedidos (cantidad de pedidos distintos),
         max_productos (unidades) y max_peso.
         """
-        # Lista plana de ítems pendientes: (pedido, ítem)
-        pending_items: list[tuple[Order, OrderItem]] = []
+        # Lista plana de ítems pendientes: (pedido, ítem, orden_original)
+        pending_items: list[tuple[Order, OrderItem, int]] = []
+        idx_orig = 0
         for order in pending:
             for item in viable[order.order_id]:
-                pending_items.append((order, item))
+                pending_items.append((order, item, idx_orig))
+                idx_orig += 1
+
+        def _remove_entry(pos: int) -> None:
+            pending_items[pos] = pending_items[-1]
+            pending_items.pop()
 
         new_waves = []
         while len(pending_items) > 0:
@@ -759,20 +762,31 @@ class WaveManager:
             if usar_prioridad:
                 # Semilla: ítem del pedido de mayor prioridad. Desempate por id
                 # del pedido y luego id del producto, para ser determinista.
-                semilla = min(
-                    pending_items,
-                    key=lambda oi: (-oi[0].prioridad, oi[0].order_id, oi[1].product.product_id),
+                semilla_pos = min(
+                    range(len(pending_items)),
+                    key=lambda idx: (
+                        -pending_items[idx][0].prioridad,
+                        pending_items[idx][0].order_id,
+                        pending_items[idx][1].product.product_id,
+                        pending_items[idx][2],
+                    ),
                 )
             else:
                 # Semilla: el ítem más cercano a las zonas de despacho
                 # (distancia de pasillo + subida z), sin mirar la prioridad.
                 dist_zonas = self._distances_from_zones()
-                semilla = min(
-                    pending_items,
-                    key=lambda oi: (self._distance([oi[1]], dist_zonas), oi[0].order_id, oi[1].product.product_id),
+                semilla_pos = min(
+                    range(len(pending_items)),
+                    key=lambda idx: (
+                        self._distance([pending_items[idx][1]], dist_zonas),
+                        pending_items[idx][0].order_id,
+                        pending_items[idx][1].product.product_id,
+                        pending_items[idx][2],
+                    ),
                 )
+            semilla = pending_items[semilla_pos]
             wave.add_items(semilla[0], [semilla[1]], max_peso)
-            pending_items.remove(semilla)
+            _remove_entry(semilla_pos)
 
             # Distancia de la wave a cada celda: se arma con la fila de la
             # semilla y se actualiza con cada ítem que se agrega.
@@ -781,22 +795,23 @@ class WaveManager:
 
             # Agregar el mejor candidato (más cercano, prioridad manda) mientras entre alguno.
             while True:
-                mejor = None
+                mejor_pos = None
                 mejor_clave = None
-                for order, item in pending_items:
+                for idx, (order, item, orig) in enumerate(pending_items):
                     if not wave.can_add_items(order, [item], max_peso):
                         continue
                     d = self._distance([item], dist, incluir_z=True)
                     # Sin prioridad, todos cuentan como prioridad 0 y decide la distancia.
                     prioridad = order.prioridad if usar_prioridad else 0
-                    clave = (-prioridad, d, order.order_id)
-                    if mejor is None or clave < mejor_clave:
-                        mejor = (order, item)
+                    clave = (-prioridad, d, order.order_id, item.product.product_id, orig)
+                    if mejor_pos is None or clave < mejor_clave:
+                        mejor_pos = idx
                         mejor_clave = clave
-                if mejor is None:
+                if mejor_pos is None:
                     break
+                mejor = pending_items[mejor_pos]
                 wave.add_items(mejor[0], [mejor[1]], max_peso)
-                pending_items.remove(mejor)
+                _remove_entry(mejor_pos)
                 if dist is not None:
                     self._acercar(dist, [mejor[1]], racks_sumados)
 
@@ -877,27 +892,46 @@ class WaveManager:
             self.bfs_pickers = self.bfs_pickers + 1
         return self._tabla_desde_pickers[celda]
 
-    def _picker_distance(self, picker: Picker, wave: Wave) -> float:
+    def _picker_distance(
+        self,
+        picker: Picker,
+        wave: Wave,
+        items: list[OrderItem] | None = None,
+    ) -> float:
         """
         Pasos que tiene que caminar el picker desde donde está hasta la parada
-        más cercana de la wave. 0 si no hay grafo (todos empatan y decide el
-        best fit); infinito si no puede llegar. La altura no se suma: es la
-        misma para cualquier picker que vaya.
+        más cercana de la wave (o de `items`). 0 si no hay grafo; infinito si no puede llegar.
         """
         if self.graph is None or self.warehouse is None:
             return 0
         fila = self._fila_desde(picker.posicion_actual)
-        return self._distance(wave.get_items(), fila, incluir_z=False)
+        objetivo = items if items is not None else wave.get_items()
+        return self._distance(objetivo, fila, incluir_z=False)
 
-    def _closest_picker(self, candidatos: list[Picker], wave: Wave) -> Picker | None:
+    def _closest_picker(
+        self,
+        candidatos: list[Picker],
+        wave: Wave,
+        stop_max_weights: dict[tuple[int, int], float] | None = None,
+    ) -> Picker | None:
         """
         El picker de candidatos más cercano a la wave (desempate: menor
         capacidad, después menor id). None si ninguno puede llegar.
+        Si `stop_max_weights` se provee, exige poder llegar a al menos una
+        parada cuyo peso máximo no supere su capacidad de carga.
         """
         elegido = None
         mejor_clave = None
         for p in candidatos:
-            d = self._picker_distance(p, wave)
+            items_alcance = None
+            if stop_max_weights is not None:
+                items_alcance = [
+                    it for it in wave.get_items()
+                    if stop_max_weights[(it.product.x, it.product.y)] <= p.capacidad_carga_kg
+                ]
+                if not items_alcance:
+                    continue
+            d = self._picker_distance(p, wave, items_alcance)
             if d == INFINITO:
                 continue
             clave = _closer_picker_key(d, p)
@@ -945,9 +979,13 @@ class WaveManager:
             self.queue.remove(wave)
             assigned.append(wave)
 
-        # Fase 2: pickers sobrantes → refuerzo a las waves más cargadas
-        if libres and assigned:
-            self._assign_extra_pickers(libres, assigned)
+        # Fase 2: pickers sobrantes → refuerzo a las waves abiertas con más paradas
+        candidatas_refuerzo = [
+            w for w in self.waves
+            if w.status == WaveStatus.ABIERTA and 1 <= len(w.pickers) < self.MAX_PICKERS_POR_WAVE
+        ]
+        if libres and candidatas_refuerzo:
+            self._assign_extra_pickers(libres, candidatas_refuerzo)
         return assigned
 
     def complete_wave(self, wave: Wave) -> list[Wave]:
@@ -967,15 +1005,19 @@ class WaveManager:
 
     MAX_PICKERS_POR_WAVE = 3   # tope de pickers simultáneos por wave
 
-    def _wave_stop_requirements(self, wave: "Wave") -> list[float]:
-        """Peso mínimo requerido por cada celda de rack distinta de la wave, ordenado."""
+    def _wave_stop_weights_map(self, wave: "Wave") -> dict[tuple[int, int], float]:
+        """Mapa {celda_rack: peso_max_item} de la wave."""
         req_por_celda: dict[tuple[int, int], float] = {}
         for item in wave.get_items():
             celda = (item.product.x, item.product.y)
             peso = item.total_weight
             if celda not in req_por_celda or peso > req_por_celda[celda]:
                 req_por_celda[celda] = peso
-        return sorted(req_por_celda.values())
+        return req_por_celda
+
+    def _wave_stop_requirements(self, wave: "Wave") -> list[float]:
+        """Peso mínimo requerido por cada celda de rack distinta de la wave, ordenado."""
+        return sorted(self._wave_stop_weights_map(wave).values())
 
     def _can_join_wave(
         self, wave: "Wave", candidate: Picker, stop_reqs: list[float]
@@ -1018,15 +1060,16 @@ class WaveManager:
         # Precalcular paradas y requisitos para no repetir en cada ronda
         waves_por_carga = []
         for wave in waves_asignadas:
-            reqs = self._wave_stop_requirements(wave)
-            waves_por_carga.append((len(reqs), reqs, wave))
+            stop_map = self._wave_stop_weights_map(wave)
+            reqs = sorted(stop_map.values())
+            waves_por_carga.append((len(reqs), reqs, stop_map, wave))
         waves_por_carga.sort(key=lambda t: -t[0])
 
         sobrantes = list(libres)
         hubo_asignacion = True
         while sobrantes and hubo_asignacion:
             hubo_asignacion = False
-            for n_stops, stop_reqs, wave in waves_por_carga:
+            for n_stops, stop_reqs, stop_map, wave in waves_por_carga:
                 if not sobrantes:
                     break
                 if len(wave.pickers) >= self.MAX_PICKERS_POR_WAVE:
@@ -1040,7 +1083,7 @@ class WaveManager:
                 ]
                 if not elegibles:
                     continue
-                extra = self._closest_picker(elegibles, wave)
+                extra = self._closest_picker(elegibles, wave, stop_max_weights=stop_map)
                 if extra is None:
                     continue
                 wave.assign_picker(extra)
@@ -1086,6 +1129,8 @@ class WaveManager:
 
         pedidos_por_id = {}
         for o in orders:
+            if o.order_id in pedidos_por_id:
+                raise ValueError(f"Ya existe un pedido con id '{o.order_id}'.")
             pedidos_por_id[o.order_id] = o
         pickers_por_id = {}
         for p in manager.pickers:

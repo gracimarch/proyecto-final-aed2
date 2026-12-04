@@ -12,6 +12,11 @@ from models.product import Product
 from models.picker import Picker
 
 
+def _is_int(valor) -> bool:
+    """True si es un entero real (excluye bool en Python)."""
+    return isinstance(valor, int) and not isinstance(valor, bool)
+
+
 def _capitalize_first(texto: str) -> str:
     """Devuelve el texto con la primera letra en mayúscula ("rack 'R1'" -> "Rack 'R1'")."""
     return texto[:1].upper() + texto[1:]
@@ -141,6 +146,10 @@ class DispatchZone:
         alto: int,
         peso_max_kg: float,
     ):
+        if isinstance(peso_max_kg, bool) or not isinstance(peso_max_kg, (int, float)) or peso_max_kg <= 0:
+            raise ValueError(
+                f"El peso máximo de la zona '{zone_id}' debe ser positivo: {peso_max_kg}"
+            )
         self.zone_id = zone_id
         self.puerta_id = puerta_id
         self.x = x
@@ -357,8 +366,12 @@ class Warehouse:
         wave_max_pedidos: int = 5,
         wave_max_productos: int = 20,
     ):
-        if ancho_x <= 0 or largo_y <= 0:
-            raise ValueError("Las dimensiones del warehouse deben ser positivas.")
+        if not _is_int(ancho_x) or not _is_int(largo_y) or ancho_x <= 0 or largo_y <= 0:
+            raise ValueError("Las dimensiones del warehouse deben ser enteros positivos.")
+        if not _is_int(wave_max_pedidos) or wave_max_pedidos <= 0:
+            raise ValueError("wave_max_pedidos debe ser un entero positivo.")
+        if not _is_int(wave_max_productos) or wave_max_productos <= 0:
+            raise ValueError("wave_max_productos debe ser un entero positivo.")
 
         self.warehouse_id = warehouse_id
         self.ancho_x = ancho_x
@@ -424,10 +437,30 @@ class Warehouse:
     def add_product(self, product: Product) -> None:
         """
         Raises:
-            ValueError: Si ya existe un producto con ese id.
+            KeyError:   Si el rack del producto no existe.
+            ValueError: Si ya existe un producto con ese id, no entra en su rack,
+                        o la posición (x, y, z) ya está ocupada.
         """
         if product.product_id in self.products:
             raise ValueError(f"Ya existe un producto con id '{product.product_id}'.")
+        rack = self.get_rack(product.rack_id)
+        if not rack.contains_cell(product.x, product.y):
+            raise ValueError(
+                f"La celda ({product.x},{product.y}) del producto '{product.product_id}' "
+                f"no pertenece al rack '{rack.rack_id}'."
+            )
+        clave = (product.x, product.y, product.z)
+        if clave in rack._slots and rack._slots[clave] is not product:
+            raise ValueError(
+                f"La posición ({product.x},{product.y},z={product.z}) del rack "
+                f"'{rack.rack_id}' ya está ocupada por '{rack._slots[clave].product_id}'."
+            )
+        for existente in self.products.values():
+            if (existente.x, existente.y, existente.z) == clave:
+                raise ValueError(
+                    f"La posición ({product.x},{product.y},z={product.z}) ya está "
+                    f"ocupada por el producto '{existente.product_id}'."
+                )
         self.products[product.product_id] = product
 
     def get_product(self, product_id: str) -> Product:
@@ -714,6 +747,20 @@ class Warehouse:
                 f"El picker '{picker.picker_id}' empieza en {celda}, donde ya está "
                 f"el picker '{self._picker_cells[celda].picker_id}'."
             )
+        actual = tuple(picker.posicion_actual)
+        if actual != celda:
+            self._validate_position(actual[0], actual[1])
+            if actual in self._blocking_cells:
+                raise ValueError(
+                    f"La posición actual {actual} del picker '{picker.picker_id}' "
+                    f"no es pasillo: está ocupada por {self._blocking_cells[actual]}."
+                )
+        for otro in self._pickers:
+            if tuple(otro.posicion_actual) == actual:
+                raise ValueError(
+                    f"La posición actual {actual} del picker '{picker.picker_id}' "
+                    f"ya está ocupada por '{otro.picker_id}'."
+                )
 
     def _validate_every_door_has_zone(self) -> None:
         """§3.3: frente a cada puerta hay una zona de despacho."""

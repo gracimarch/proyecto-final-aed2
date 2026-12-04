@@ -6,7 +6,7 @@ from models.order import Order, OrderItem
 from models.picker import Picker, PickerStatus
 from models.product import Product
 from models.simulation import Simulation
-from models.warehouse import DispatchZone, Door, Rack, Warehouse
+from models.warehouse import Aisle, DispatchZone, Door, Rack, Warehouse
 from models.wave import Wave, WaveStatus
 from models.wave_manager import WaveManager
 
@@ -276,6 +276,117 @@ class TestChoquesEnTodosLosEscenarios(unittest.TestCase):
                 else:
                     self.assertEqual(ids_usados, ["PK_GRANDE"])
                 self._revisar(sim, frames, f"capacidad extra {cap_extra}")
+
+    def test_descarga_intermedia_con_mismo_producto_en_varios_pedidos(self):
+        # Dos pedidos piden el mismo producto (6 kg c/u) en el mismo rack, y un
+        # picker chico (10 kg) comparte la wave con un picker grande (100 kg).
+        # Al recoger la primera línea, la segunda excede su capacidad y debe
+        # hacer descarga intermedia sin perder la segunda ni fallar en cooldown.
+        wh = Warehouse("WH_INTER", 10, 8)
+        wh.add_door(Door("D1", (2, 0), "OUTBOUND"))
+        wh.add_dispatch_zone(DispatchZone("Z1", "D1", 1, 1, 3, 1, 500.0))
+        wh.add_rack(Rack("R1", 2, 4, 2, 2))
+        wh.add_rack(Rack("R2", 6, 4, 2, 2))
+        p1 = Product("P1", "Pesado", "R1", [2, 4, 2], 10, 6.0)
+        p2 = Product("P2", "Grande", "R2", [6, 4, 1], 10, 15.0)
+        wh.add_product(p1)
+        wh.add_product(p2)
+        wh.add_picker(Picker("PK_BIG", (0, 2), 100.0))
+        wh.add_picker(Picker("PK_SMALL", (1, 2), 10.0))
+        wh.seal()
+
+        o1 = Order("O1", [OrderItem(p1, 1)], 5)
+        o2 = Order("O2", [OrderItem(p1, 1)], 5)
+        o3 = Order("O3", [OrderItem(p2, 1)], 5)
+        wm = WaveManager(warehouse=wh, orders=[o1, o2, o3], max_pedidos=3, max_productos=10)
+        waves = wm.generate_waves(estrategia_wave="por_pedido")
+        self.assertEqual(len(waves), 1)
+
+        sim = Simulation(wh, wm, estrategia="cercania", buscador="bfs", max_ticks=500)
+        frames = sim.run()
+        self.assertIsNone(sim.error)
+        self.assertEqual(waves[0].status, WaveStatus.COMPLETADA)
+        total_entregado = sum(
+            len(ev["productos"])
+            for fr in frames
+            for ev in fr["eventos"]
+            if ev["tipo"] == "descarga"
+        )
+        self.assertEqual(total_entregado, 3)
+
+    def test_descarga_intermedia_redirige_si_zona_se_llena(self):
+        # Z1 tiene lugar solo para 6 kg; Z2 tiene lugar para 50 kg.
+        # PK_BIG llena Z1 primero mientras PK_SMALL (10 kg) hace descarga
+        # intermedia; al llegar a Z1 llena, PK_SMALL debe redirigirse a Z2.
+        wh = Warehouse("WH_FULL", 12, 8)
+        wh.add_door(Door("D1", (2, 0), "OUTBOUND"))
+        wh.add_dispatch_zone(DispatchZone("Z1", "D1", 1, 1, 2, 1, 6.0))
+        wh.add_door(Door("D2", (9, 0), "OUTBOUND"))
+        wh.add_dispatch_zone(DispatchZone("Z2", "D2", 8, 1, 2, 1, 100.0))
+        wh.add_rack(Rack("R1", 2, 4, 2, 2))
+        wh.add_rack(Rack("R2", 7, 4, 2, 2))
+        p_s1 = Product("PS1", "S1", "R1", [2, 4, 1], 10, 6.0)
+        p_s2 = Product("PS2", "S2", "R1", [2, 4, 2], 10, 6.0)
+        p_b = Product("PB", "Big", "R2", [7, 4, 1], 10, 6.0)
+        wh.add_product(p_s1)
+        wh.add_product(p_s2)
+        wh.add_product(p_b)
+        wh.add_picker(Picker("PK_SMALL", (1, 3), 10.0))
+        wh.add_picker(Picker("PK_BIG", (7, 2), 100.0))
+        wh.seal()
+
+        o1 = Order("O1", [OrderItem(p_s1, 1), OrderItem(p_s2, 1)], 5)
+        o2 = Order("O2", [OrderItem(p_b, 1)], 5)
+        wm = WaveManager(warehouse=wh, orders=[o1, o2], max_pedidos=3, max_productos=10)
+        wm.generate_waves(estrategia_wave="por_pedido")
+
+        sim = Simulation(wh, wm, estrategia="cercania", buscador="bfs", max_ticks=500)
+        frames = sim.run()
+        self.assertIsNone(sim.error)
+        self.assertEqual(wm.get_waves()[0].status, WaveStatus.COMPLETADA)
+        self._revisar(sim, frames, "zona llena durante descarga intermedia")
+
+    def test_colision_frontal_pickers_libres_no_falla(self):
+        # Dos pickers libres con parking_plans enfrentados en un pasillo estrecho
+        # no deben lanzar KeyError ni IndexError en _move_pickers.
+        wh = Warehouse("WH_PARK", 6, 6)
+        wh.add_door(Door("D1", (0, 0), "OUTBOUND"))
+        wh.add_dispatch_zone(DispatchZone("Z1", "D1", 1, 0, 1, 1, 100.0))
+        wh.add_rack(Rack("R1", 2, 3, 2, 2))
+        wh.add_aisle(Aisle("CORR", 0, 2, 6, 1, "AMBOS"))
+        p1 = Product("P1", "P1", "R1", [2, 3, 1], 5, 1.0)
+        wh.add_product(p1)
+        pk1 = Picker("PK1", (1, 2), 100.0)
+        pk2 = Picker("PK2", (2, 2), 100.0)
+        wh.add_picker(pk1)
+        wh.add_picker(pk2)
+        wh.seal()
+
+        wm = WaveManager(warehouse=wh)
+        sim = Simulation(wh, wm)
+        sim.parking_plans["PK1"] = [(2, 2), (3, 2)]
+        sim.parking_plans["PK2"] = [(1, 2), (0, 2)]
+        sim._move_pickers()
+        self.assertNotEqual(pk1.posicion_actual, pk2.posicion_actual)
+
+    def test_wave_en_proceso_cargada_se_completa(self):
+        with open("scenarios/escenario_basico.json", "r", encoding="utf-8") as f:
+            data = json.load(f)
+        wh = Warehouse.from_dict(data)
+        wm_orig = WaveManager.from_dict(data, wh)
+        wm_orig.generate_waves()
+        for w in wm_orig.get_waves():
+            if w.pickers:
+                w.start()
+        guardado = json.loads(json.dumps({**wh.to_dict(), **wm_orig.to_dict()}))
+
+        wh2 = Warehouse.from_dict(guardado)
+        wm2 = WaveManager.from_dict(guardado, wh2)
+        sim = Simulation(wh2, wm2, max_ticks=500)
+        sim.run()
+        self.assertIsNone(sim.error)
+        for w in wm2.get_waves():
+            self.assertEqual(w.status, WaveStatus.COMPLETADA)
 
 
 if __name__ == "__main__":

@@ -84,6 +84,9 @@ class Wave:
         self.max_pedidos = max_pedidos
         self.max_productos = max_productos
         self.entries = []
+        self._entry_map: dict[str, WaveOrderEntry] = {}
+        self._cached_units = 0
+        self._cached_weight = 0.0
         self.status = WaveStatus.ABIERTA
         self.route = []
         self.pickers = []        # lista de pickers asignados (uno o más)
@@ -132,17 +135,11 @@ class Wave:
 
     def current_units(self) -> int:
         """Total de unidades en la wave."""
-        total = 0
-        for entry in self.entries:
-            total = total + entry.units
-        return total
+        return self._cached_units
 
     def total_weight(self) -> float:
         """Peso total de la wave (kg)."""
-        total = 0
-        for entry in self.entries:
-            total = total + entry.weight
-        return total
+        return self._cached_weight
 
     def get_items(self) -> list[OrderItem]:
         """Todos los ítems de la wave, en el orden en que entraron sus pedidos."""
@@ -225,19 +222,21 @@ class Wave:
 
     def _entry_for(self, order: Order) -> WaveOrderEntry | None:
         """Devuelve la entrada de este pedido en la wave, o None si no está."""
-        for entry in self.entries:
-            if entry.order.order_id == order.order_id:
-                return entry
-        return None
+        return self._entry_map.get(order.order_id)
 
     def _register(self, order: Order, items: list[OrderItem]) -> None:
         """Anota los ítems en la entrada del pedido (la crea si no existe)."""
         entry = self._entry_for(order)
         if entry is None:
-            self.entries.append(WaveOrderEntry(order, items))
+            entry = WaveOrderEntry(order, items)
+            self.entries.append(entry)
+            self._entry_map[order.order_id] = entry
         else:
             for item in items:
                 entry.items.append(item)
+        for item in items:
+            self._cached_units = self._cached_units + item.cantidad
+            self._cached_weight = self._cached_weight + item.total_weight
 
     # ------------------------------------------------------------------
     # Picker y recorrido
@@ -395,6 +394,8 @@ class Wave:
             KeyError:   Si un pedido o un picker no existen.
             ValueError: Si algún ítem ya estaba en otra wave.
         """
+        status_final = WaveStatus(data["status"])
+
         wave = cls(
             wave_id=data["wave_id"],
             max_pedidos=data["max_pedidos"],
@@ -403,6 +404,7 @@ class Wave:
         for cell in data.get("route", []):
             wave.route.append(tuple(cell))
 
+        resolved_entries = []
         for entry_data in data.get("entries", []):
             oid = entry_data["order_id"]
             if oid not in order_registry:
@@ -410,7 +412,14 @@ class Wave:
             order = order_registry[oid]
             items = []
             for posicion in entry_data.get("item_indices", []):
+                if not isinstance(posicion, int) or isinstance(posicion, bool) or not (0 <= posicion < len(order.items)):
+                    raise ValueError(
+                        f"Índice de ítem inválido ({posicion!r}) para el pedido '{oid}'."
+                    )
                 items.append(order.items[posicion])
+            resolved_entries.append((order, items))
+
+        for order, items in resolved_entries:
             order.assign_items(items, wave)
             wave._register(order, items)
 
@@ -425,13 +434,13 @@ class Wave:
                 if pid not in picker_registry:
                     raise KeyError(f"Picker '{pid}' no encontrado en el registro.")
                 picker = picker_registry[pid]
-                if data["status"] == WaveStatus.COMPLETADA.value:
+                if status_final == WaveStatus.COMPLETADA:
                     wave.pickers.append(picker)    # la hizo, pero ya está libre
                 else:
                     wave.assign_picker(picker)     # vuelve a quedar ocupado
 
         # El estado se pone al final: assign_picker necesita la wave sin empezar.
-        wave.status = WaveStatus(data["status"])
+        wave.status = status_final
         return wave
 
     def __repr__(self) -> str:
