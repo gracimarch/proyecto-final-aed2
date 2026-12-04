@@ -1296,6 +1296,14 @@ class Simulation:
                 quedan = [pid for pid in task.paradas[celda] if pid not in recogidos_set]
 
                 if quedan:
+                    # Si no pudo recoger nada teniendo las manos vacías,
+                    # el ítem supera su capacidad y no puede completarlo.
+                    if len(picker.carga) == 0:
+                        raise ValueError(
+                            f"El picker '{picker.picker_id}' (capacidad "
+                            f"{picker.capacidad_carga_kg:.2f} kg) no puede levantar "
+                            f"ninguno de los ítems restantes en {celda}."
+                        )
                     # Todavía hay ítems en esta parada pero el picker se llenó.
                     # Debe ir a descargar antes de seguir recogiendo.
                     stats = {"nodos_expandidos": 0}
@@ -1440,36 +1448,102 @@ class Simulation:
 
     def _partition_items(self, items: list, pickers: list) -> list[list]:
         """
-        Divide los ítems de una wave entre N pickers por zona espacial.
+        Divide los ítems de una wave entre N pickers agrupando por celda de
+        rack y respetando la capacidad de carga de cada picker.
 
-        Ordena todos los ítems por coordenada x (de oeste a este) y los
-        reparte en franjas verticales, una por picker. Así cada picker
-        trabaja en su propia sección del almacén con mínimo solapamiento.
-
-        Los ítems con la misma celda de rack siempre quedan en la misma
-        franja: si un rack está en el límite de dos franjas, el orden de
-        inserción garantiza que sus ítems no se dividen entre pickers.
+        Cuando todos los pickers pueden cargar cualquier parada, reparte las
+        paradas ordenadas por (x, y) en franjas contiguas equilibradas.
+        Cuando hay pickers con capacidad restringida, asigna primero una parada
+        compatible a cada picker (de menor a mayor capacidad) y luego distribuye
+        el resto equilibradamente entre los que puedan levantarlas.
         """
         n = len(pickers)
         if n <= 1:
             return [items]
 
-        items_sorted = sorted(
-            items,
-            key=lambda it: (it.product.x, it.product.y),
-        )
+        stops_map: dict[tuple[int, int], list] = {}
+        for it in sorted(items, key=lambda it: (it.product.x, it.product.y)):
+            cell = (it.product.x, it.product.y)
+            if cell not in stops_map:
+                stops_map[cell] = []
+            stops_map[cell].append(it)
 
-        size = max(1, len(items_sorted) // n)
+        stops = [
+            (cell, cell_items, max(it.total_weight for it in cell_items))
+            for cell, cell_items in stops_map.items()
+        ]
+        if not stops:
+            return [[] for _ in range(n)]
+
+        min_cap = min(p.capacidad_carga_kg for p in pickers)
+        max_req = max(req for _, _, req in stops)
+
+        if min_cap >= max_req:
+            grupos: list[list] = []
+            base, resto = divmod(len(stops), n)
+            idx = 0
+            for i in range(n):
+                tam = base + (1 if i < resto else 0)
+                grupo_items = []
+                for _, cell_items, _ in stops[idx:idx + tam]:
+                    grupo_items.extend(cell_items)
+                grupos.append(grupo_items)
+                idx += tam
+            return grupos
+
+        # Capacidades heterogéneas: garantizar que cada parada vaya a un picker
+        # capaz de levantar todos sus ítems.
+        assigned_per_picker: list[list[int]] = [[] for _ in range(n)]
+        unassigned = set(range(len(stops)))
+
+        def _dist(picker: Picker, cell: tuple[int, int]) -> int:
+            px, py = picker.posicion_actual
+            return abs(px - cell[0]) + abs(py - cell[1])
+
+        # Paso 1: asegurar hasta 1 parada a cada picker (de menor a mayor
+        # capacidad) eligiendo la parada compatible más pesada (y más cercana).
+        picker_order = sorted(range(n), key=lambda i: (pickers[i].capacidad_carga_kg, i))
+        for p_idx in picker_order:
+            cap = pickers[p_idx].capacidad_carga_kg
+            compat = [s_idx for s_idx in unassigned if stops[s_idx][2] <= cap]
+            if not compat:
+                continue
+            chosen = max(
+                compat,
+                key=lambda s_idx: (stops[s_idx][2], -_dist(pickers[p_idx], stops[s_idx][0]), -s_idx),
+            )
+            assigned_per_picker[p_idx].append(chosen)
+            unassigned.remove(chosen)
+
+        # Paso 2: repartir las paradas restantes (de más pesada a más liviana)
+        # al picker compatible con menor cantidad de paradas asignadas.
+        for s_idx in sorted(unassigned, key=lambda idx: (-stops[idx][2], idx)):
+            cell, _, req = stops[s_idx]
+            compat_pickers = [
+                i for i in range(n) if pickers[i].capacidad_carga_kg >= req
+            ]
+            if not compat_pickers:
+                # Fallback defensivo si ningún picker puede con la parada:
+                # asignarla al más capaz para que la simulación falle rápido.
+                best_p = max(range(n), key=lambda i: pickers[i].capacidad_carga_kg)
+            else:
+                best_p = min(
+                    compat_pickers,
+                    key=lambda i: (
+                        len(assigned_per_picker[i]),
+                        pickers[i].capacidad_carga_kg,
+                        _dist(pickers[i], cell),
+                        i,
+                    ),
+                )
+            assigned_per_picker[best_p].append(s_idx)
+
         grupos = []
-        for i in range(n):
-            inicio = i * size
-            fin = inicio + size if i < n - 1 else len(items_sorted)
-            grupos.append(items_sorted[inicio:fin])
-
-        # Rellenar con listas vacías si hay más pickers que ítems
-        while len(grupos) < n:
-            grupos.append([])
-
+        for s_indices in assigned_per_picker:
+            grupo_items = []
+            for s_idx in sorted(s_indices):
+                grupo_items.extend(stops[s_idx][1])
+            grupos.append(grupo_items)
         return grupos
 
     def _start_assigned_waves(self) -> None:
