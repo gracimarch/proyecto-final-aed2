@@ -48,9 +48,25 @@
 
 .tool-btn.active {
     background: var(--color-primary) !important;
-    color: #0f0f0f !important;
+    color: var(--color-on-primary) !important;
     border-color: transparent !important;
-    box-shadow: 0 0 0 1px rgba(79, 156, 249, 0.4);
+    box-shadow: 0 0 0 1px var(--color-primary-border);
+}
+
+.tool-context {
+    display: none;
+    align-items: center;
+    padding: 0 2px;
+}
+
+.tool-context.visible {
+    display: inline-flex;
+}
+
+#btn-toggle-legend.active {
+    background: var(--color-primary-tint);
+    color: var(--color-primary);
+    border-color: var(--color-primary-border);
 }
 
 .toolbar-sep {
@@ -61,12 +77,12 @@
     margin: 0 2px;
 }
 
-/* ── Canvas legend (shortcuts) ────────────────────────────────── */
+/* ── Canvas legend (shortcuts, colapsable) ────────────────────── */
 .canvas-legend {
-    display: flex;
+    display: none;
     align-items: center;
     gap: var(--space-md);
-    padding: 3px var(--space-md);
+    padding: 4px var(--space-md);
     background: var(--color-surface);
     border-top: 1px solid var(--color-border);
     font-size: 10px;
@@ -74,6 +90,10 @@
     flex-shrink: 0;
     flex-wrap: wrap;
     overflow: hidden;
+}
+
+.canvas-legend--visible {
+    display: flex;
 }
 
 .canvas-legend kbd {
@@ -97,14 +117,43 @@
 }
 
 /* ================================================================
-   PANEL DE SELECCIÓN (sidebar izquierdo)
+   PANEL DE SELECCIÓN (inspector contextual flotante en el canvas)
 ================================================================ */
 .selection-panel {
     display: none;
+    position: absolute;
+    left: 12px;
+    bottom: 12px;
+    width: 268px;
+    max-width: calc(100% - 24px);
+    max-height: calc(100% - 24px);
+    overflow-y: auto;
+    z-index: 20;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border-2);
+    border-radius: var(--radius);
+    padding: var(--space-md);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
 }
+
+.selection-panel::-webkit-scrollbar { width: 4px; }
+.selection-panel::-webkit-scrollbar-track { background: transparent; }
+.selection-panel::-webkit-scrollbar-thumb { background: var(--color-border-2); border-radius: 2px; }
 
 .selection-panel.open {
     display: block;
+}
+
+.selection-panel__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-sm);
+    margin-bottom: var(--space-sm);
+}
+
+.selection-panel__header .panel__title {
+    margin-bottom: 0;
 }
 
 .selection-body {
@@ -372,8 +421,79 @@
     width: min(420px, calc(100vw - 32px));
 }
 
+.modal__content--md {
+    width: min(540px, calc(100vw - 32px));
+}
+
 .modal__content--generate {
     width: min(620px, calc(100vw - 32px));
+}
+
+.modal__content--lg {
+    width: min(920px, calc(100vw - 32px));
+}
+
+.modal__close {
+    margin-left: auto;
+}
+
+.form-row--3 {
+    grid-template-columns: 1fr 1fr 1fr;
+}
+
+.modal-prod-meta {
+    align-items: center;
+}
+
+.modal-prod-meta__cell {
+    font-size: 0.72rem;
+    color: var(--color-accent);
+    font-family: var(--font-mono);
+}
+
+.modal-prod-meta__id {
+    font-size: 0.72rem;
+    color: var(--color-text-muted);
+    font-family: var(--font-mono);
+    text-align: right;
+    display: block;
+    width: 100%;
+}
+
+.door-type-label--in   { color: var(--color-door-in); }
+.door-type-label--out  { color: var(--color-door-out); }
+.door-type-label--both { color: var(--color-door-both); }
+
+.config-section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-sm);
+    padding: var(--space-md);
+    background: var(--color-surface-2);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+}
+
+.config-section__title {
+    font-size: var(--font-size-xs);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--color-primary);
+    margin-bottom: 2px;
+}
+
+.config-lock-notice {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    padding: var(--space-sm) var(--space-md);
+    background: var(--color-warning-tint);
+    border: 1px solid var(--color-warning-border);
+    border-radius: var(--radius-sm);
+    color: var(--color-warning);
+    font-size: var(--font-size-xs);
+    line-height: 1.4;
 }
 
 .modal__header {
@@ -406,6 +526,7 @@
 .modal__footer {
     display: flex;
     justify-content: flex-end;
+    flex-wrap: wrap;
     gap: var(--space-sm);
     padding: var(--space-md) var(--space-lg);
     border-top: 1px solid var(--color-border);
@@ -606,7 +727,7 @@
 ================================================================ */
 .editor-toast {
     position: fixed;
-    top: 72px;
+    top: 98px;
     left: 50%;
     z-index: 1100;
     transform: translateX(-50%) translateY(-20px);
@@ -639,13 +760,18 @@
    RESPONSIVE — canvas legend oculta en pantallas chicas
 ================================================================ */
 @media (max-width: 900px) {
-    .canvas-legend { display: none; }
+    .canvas-legend:not(.canvas-legend--visible) { display: none; }
 }
 
 @media (max-width: 767px) {
     .tool-group { gap: 1px; }
     .tool-btn { width: 26px; height: 26px; }
-    .form-row { grid-template-columns: 1fr; }
+    .form-row,
+    .form-row--3 { grid-template-columns: 1fr; }
+    .selection-panel {
+        width: calc(100% - 24px);
+        max-height: 55%;
+    }
 }
 
 /* ================================================================
@@ -1417,13 +1543,14 @@ select.sel-value option {
 .fleet-row {
     display: flex;
     align-items: center;
-    gap: .45rem;
+    flex-wrap: wrap;
+    gap: 2px .45rem;
     font-size: .72rem;
     font-family: 'JetBrains Mono', monospace;
-    padding: .28rem .4rem;
+    padding: .3rem .45rem;
     border-radius: .3rem;
-    background: rgba(255,255,255,.03);
-    border: 1px solid rgba(255,255,255,.06);
+    background: var(--color-surface-2);
+    border: 1px solid var(--color-border);
 }
 
 /* Punto de color que representa al picker */
@@ -1441,13 +1568,15 @@ select.sel-value option {
 }
 
 .fleet-row__wave {
-    flex: 1;
-    opacity: .65;
+    flex: 0 0 auto;
+    color: var(--color-text-muted);
+    font-size: .68rem;
 }
 
 .fleet-row__status {
-    font-size: .65rem;
-    opacity: .7;
+    margin-left: auto;
+    font-size: .64rem;
+    color: var(--color-text-muted);
     text-align: right;
     white-space: nowrap;
 }

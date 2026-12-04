@@ -13,9 +13,9 @@
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,100..800;1,100..800&display=swap"
         rel="stylesheet">
 
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/variables.css') }}?v=4">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=4">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/editor.css') }}?v=5">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/variables.css') }}?v=7">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=7">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/editor.css') }}?v=8">
 
     <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='images/favicon.ico') }}">
 </head>
@@ -32,25 +32,33 @@
             <span class="navbar__title">Warehouse Simulator</span>
         </div>
         <nav class="navbar__actions">
+            <div class="nav-group" role="group" aria-label="Archivo de escenario">
+                <button class="btn btn--ghost" id="btn-load-scenario" title="Cargar escenario (también podés arrastrar un .json a la ventana)">
+                    <span class="icon icon--16 icon--filled" aria-hidden="true">upload</span>
+                    <span class="btn-label">Cargar</span>
+                </button>
+                <button class="btn btn--ghost" id="btn-save-scenario" title="Guardar escenario como JSON">
+                    <span class="icon icon--16 icon--filled" aria-hidden="true">download</span>
+                    <span class="btn-label">Guardar</span>
+                </button>
+            </div>
+            <div class="nav-group" role="group" aria-label="Crear escenario">
+                <button class="btn btn--secondary" id="btn-generate-scenario" title="Generar un escenario automáticamente">
+                    <span class="icon icon--16 icon--filled" aria-hidden="true">auto_awesome</span>
+                    <span class="btn-label">Generar</span>
+                </button>
+                <button class="btn btn--primary" id="btn-new-scenario" title="Crear escenario manualmente">
+                    <span class="icon icon--16" aria-hidden="true">add</span>
+                    <span class="btn-label">Nuevo</span>
+                </button>
+            </div>
+            <button class="btn btn--icon btn--ghost" id="btn-config" title="Configuración de waves y simulación"
+                aria-label="Configuración de waves y simulación">
+                <span class="icon icon--18 icon--filled" aria-hidden="true">tune</span>
+            </button>
             <button class="btn btn--icon btn--ghost" id="btn-toggle-theme" title="Cambiar a tema claro"
                 aria-label="Cambiar tema">
                 <span class="icon icon--18 icon--filled" aria-hidden="true">light_mode</span>
-            </button>
-            <button class="btn btn--ghost" id="btn-load-scenario" title="Cargar escenario (también podés arrastrar un .json a la ventana)">
-                <span class="icon icon--16 icon--filled" aria-hidden="true">upload</span>
-                <span class="btn-label">Cargar escenario</span>
-            </button>
-            <button class="btn btn--ghost" id="btn-save-scenario">
-                <span class="icon icon--16 icon--filled" aria-hidden="true">download</span>
-                <span class="btn-label">Guardar escenario</span>
-            </button>
-            <button class="btn btn--ghost" id="btn-generate-scenario" title="Generar un escenario automáticamente">
-                <span class="icon icon--16 icon--filled" aria-hidden="true">auto_awesome</span>
-                <span class="btn-label">Generar escenario</span>
-            </button>
-            <button class="btn btn--primary" id="btn-new-scenario">
-                <span class="icon icon--16" aria-hidden="true">add</span>
-                <span class="btn-label">Nuevo escenario</span>
             </button>
         </nav>
     </header>
@@ -64,24 +72,23 @@
         <aside class="sidebar">
 
             <!-- Warehouse -->
-            <section class="panel">
-                <h2 class="panel__title">Warehouse</h2>
-                <div class="panel__body">
-                    <div class="info-row">
-                        <span class="info-label">Escenario</span>
-                        <span class="info-value" id="wh-id">—</span>
+            <section class="panel panel--compact">
+                <div class="panel__header">
+                    <h2 class="panel__title">Warehouse</h2>
+                    <span class="wh-summary__name" id="wh-id" title="Nombre del escenario">—</span>
+                </div>
+                <div class="wh-stats">
+                    <div class="wh-stat">
+                        <span class="wh-stat__label">Tamaño</span>
+                        <span class="wh-stat__value" id="wh-size">—</span>
                     </div>
-                    <div class="info-row">
-                        <span class="info-label">Tamaño</span>
-                        <span class="info-value" id="wh-size">—</span>
+                    <div class="wh-stat">
+                        <span class="wh-stat__label">Racks</span>
+                        <span class="wh-stat__value" id="wh-racks">—</span>
                     </div>
-                    <div class="info-row">
-                        <span class="info-label">Racks</span>
-                        <span class="info-value" id="wh-racks">—</span>
-                    </div>
-                    <div class="info-row">
-                        <span class="info-label">Productos</span>
-                        <span class="info-value" id="wh-products">—</span>
+                    <div class="wh-stat">
+                        <span class="wh-stat__label">Productos</span>
+                        <span class="wh-stat__value" id="wh-products">—</span>
                     </div>
                 </div>
             </section>
@@ -106,19 +113,13 @@
                             max="9999" value="100" title="Capacidad del nuevo picker (kg)"
                             aria-label="Capacidad del nuevo picker (kg)">
                         <span class="pickers-add-row__unit">kg</span>
-                        <button class="btn btn--primary btn--sm" id="btn-picker-add" title="Agregar un picker"
+                        <button class="btn btn--secondary btn--sm" id="btn-picker-add" title="Agregar un picker"
                             aria-label="Agregar picker" disabled>
                             <span class="icon icon--sm icon--filled" aria-hidden="true">add</span>
                             Agregar
                         </button>
                     </div>
                 </div>
-            </section>
-
-            <!-- Panel de selección (oculto hasta que se seleccione algo) -->
-            <section class="panel selection-panel" id="selection-panel">
-                <h2 class="panel__title">Selección</h2>
-                <div id="selection-body" class="selection-body"></div>
             </section>
 
             <!-- Pedidos -->
@@ -138,6 +139,11 @@
             <section class="panel">
                 <div class="panel__header">
                     <h2 class="panel__title">Waves</h2>
+                    <button class="btn btn--icon btn--xs btn--ghost" id="btn-wave-config"
+                        title="Configurar capacidad y modo de armado de waves"
+                        aria-label="Configurar waves">
+                        <span class="icon icon--sm icon--filled" aria-hidden="true">tune</span>
+                    </button>
                     <div class="wave-actions">
                         <button class="btn btn--sm btn--primary" id="btn-generate-wave">
                             <span class="icon icon--sm icon--filled" aria-hidden="true">bolt</span> Generar
@@ -147,6 +153,11 @@
                         </button>
                     </div>
                 </div>
+                <button type="button" class="config-summary-pill" id="wave-config-summary"
+                    title="Clic para editar límites de wave y modo de armado">
+                    <span class="icon icon--sm icon--filled" aria-hidden="true">tune</span>
+                    <span class="config-summary-pill__text" id="wave-config-summary-text">Máx 5 ped · 20 uds · Cercanía</span>
+                </button>
                 <div class="panel__body panel__body--scroll" id="waves-list">
                     <p class="empty-msg">Sin waves generadas.</p>
                 </div>
@@ -172,11 +183,13 @@
                             title="Puerta en borde (D)" aria-label="Colocar puerta">
                             <span class="icon icon--18 icon--filled" aria-hidden="true">garage_door</span>
                         </button>
-                        <select class="tool-select" id="door-tipo-select" title="Tipo de puerta">
-                            <option value="AMBOS">IO</option>
-                            <option value="INBOUND">IN</option>
-                            <option value="OUTBOUND">OUT</option>
-                        </select>
+                        <div class="tool-context" id="tool-context-door" data-for-tool="door">
+                            <select class="tool-select" id="door-tipo-select" title="Tipo de puerta">
+                                <option value="AMBOS">IO</option>
+                                <option value="INBOUND">IN</option>
+                                <option value="OUTBOUND">OUT</option>
+                            </select>
+                        </div>
                         <div class="toolbar-sep"></div>
                         <button class="btn btn--icon tool-btn" data-tool="dispatch" id="tool-dispatch"
                             title="Zona de despacho (Z)" aria-label="Colocar zona de despacho">
@@ -200,13 +213,15 @@
                             title="Pasillo con dirección (A)" aria-label="Definir pasillo">
                             <span class="icon icon--18 icon--filled" aria-hidden="true">route</span>
                         </button>
-                        <select class="tool-select" id="aisle-sentido-select" title="Sentido del pasillo">
-                            <option value="AMBOS">&#x21D5; AMBOS</option>
-                            <option value="N">&#x2191; N</option>
-                            <option value="S">&#x2193; S</option>
-                            <option value="E">&#x2192; E</option>
-                            <option value="O">&#x2190; O</option>
-                        </select>
+                        <div class="tool-context" id="tool-context-aisle" data-for-tool="aisle">
+                            <select class="tool-select" id="aisle-sentido-select" title="Sentido del pasillo">
+                                <option value="AMBOS">&#x21D5; AMBOS</option>
+                                <option value="N">&#x2191; N</option>
+                                <option value="S">&#x2193; S</option>
+                                <option value="E">&#x2192; E</option>
+                                <option value="O">&#x2190; O</option>
+                            </select>
+                        </div>
                         <div class="toolbar-sep"></div>
                         <button class="btn btn--icon tool-btn" data-tool="erase" id="tool-erase" title="Borrar (E)"
                             aria-label="Borrar">
@@ -219,6 +234,12 @@
                 </div>
 
                 <div class="canvas-toolbar__right">
+                    <button class="btn btn--sm btn--ghost btn--icon" id="btn-toggle-legend"
+                        title="Mostrar u ocultar atajos de teclado" aria-label="Atajos de teclado"
+                        aria-pressed="false">
+                        <span class="icon icon--18" aria-hidden="true">keyboard</span>
+                    </button>
+                    <div class="toolbar-sep"></div>
                     <button class="btn btn--sm btn--ghost btn--icon" id="btn-zoom-in" title="Zoom in"
                         aria-label="Zoom in">
                         <span class="icon icon--18 icon--filled" aria-hidden="true">zoom_in</span>
@@ -238,6 +259,17 @@
                 <canvas id="warehouse-canvas"></canvas>
                 <!-- Tooltip flotante de celda de rack (gestionado por WarehouseEditor) -->
                 <div id="rack-cell-tooltip" class="rack-cell-tooltip" aria-hidden="true"></div>
+                <!-- Inspector contextual flotante (oculto hasta seleccionar un elemento) -->
+                <section class="selection-panel" id="selection-panel" aria-label="Inspector de selección">
+                    <div class="selection-panel__header">
+                        <h2 class="panel__title">Selección</h2>
+                        <button type="button" class="btn btn--icon btn--xs btn--ghost" id="btn-close-selection"
+                            title="Cerrar selección (Esc)" aria-label="Cerrar selección">
+                            <span class="icon icon--sm" aria-hidden="true">close</span>
+                        </button>
+                    </div>
+                    <div id="selection-body" class="selection-body"></div>
+                </section>
                 <div class="canvas-placeholder" id="canvas-placeholder">
                     <span class="canvas-placeholder__icon" aria-hidden="true"><span
                             class="icon icon--xl icon--filled">warehouse</span></span>
@@ -245,8 +277,8 @@
                 </div>
             </div>
 
-            <!-- Leyenda de shortcuts -->
-            <div class="canvas-legend">
+            <!-- Leyenda de shortcuts (colapsable) -->
+            <div class="canvas-legend" id="canvas-legend">
                 <span><kbd>S</kbd> Selec.</span>
                 <span><kbd>D</kbd> Puerta</span>
                 <span><kbd>Z</kbd> Despacho</span>
@@ -268,156 +300,194 @@
         <!-- ─── PANEL DERECHO ──────────────────────── -->
         <aside class="sidebar sidebar--right">
 
-            <!-- Simulación -->
-            <section class="panel">
-                <h2 class="panel__title">Simulación</h2>
-                <div class="panel__body">
+            <!-- Pestañas del panel derecho -->
+            <div class="sidebar-tabs" role="tablist" aria-label="Vistas de simulación">
+                <button type="button" class="sidebar-tab active" role="tab" aria-selected="true"
+                    aria-controls="rtab-sim" data-rtab="sim">
+                    <span>Simulación</span>
+                </button>
+                <button type="button" class="sidebar-tab" role="tab" aria-selected="false"
+                    aria-controls="rtab-metrics" data-rtab="metrics">
+                    <span>Métricas</span>
+                </button>
+                <button type="button" class="sidebar-tab" role="tab" aria-selected="false"
+                    aria-controls="rtab-collected" data-rtab="collected">
+                    <span>Recogidos</span>
+                    <span class="panel__count panel__count--inline" id="collected-total" title="Productos recogidos">0</span>
+                </button>
+            </div>
 
-                    <!-- Estado de los pickers: muestra el estado de cada picker en el frame actual. -->
-                    <div class="field-group">
-                        <label class="field-label">
-                            Estado de pickers
-                        </label>
-                        <div id="fleet-status" class="fleet-status">
-                            <p class="empty-msg">Sin pickers asignados.</p>
-                        </div>
-                    </div>
-
-                    <!-- Selector de estrategia y algoritmo -->
-                    <div class="field-group">
-                        <label class="field-label" for="select-strategy">Estrategia de recorrido</label>
-                        <select class="select" id="select-strategy">
-                            <option value="nearest">A — Cercanía</option>
-                            <option value="order">B — Orden de pedidos</option>
-                        </select>
-                    </div>
-
-                    <div class="field-group">
-                        <label class="field-label" for="select-buscador">Algoritmo de búsqueda</label>
-                        <select class="select" id="select-buscador">
-                            <option value="bfs">BFS — Búsqueda en anchura</option>
-                            <option value="astar">A* — Heurística Manhattan</option>
-                        </select>
-                    </div>
-
-                    <!-- Selector de modo de armado de waves (consigna del profesor: elegir entre opciones) -->
-                    <div class="field-group">
-                        <label class="field-label" for="select-onda">Modo de armado de waves</label>
-                        <select class="select" id="select-onda">
-                            <option value="por_pedido">Pedidos completos</option>
-                            <option value="por_cercania" selected>Cercanía entre pedidos</option>
-                            <option value="solo_cercania">Cercanía sin prioridad</option>
-                        </select>
-                    </div>
-
-                    <!-- Controles de reproducción -->
-                    <div class="sim-controls">
-                        <button class="btn btn--icon" id="btn-restart" title="Reiniciar" aria-label="Reiniciar">
-                            <span class="icon icon--20 icon--filled" aria-hidden="true">restart_alt</span>
-                        </button>
-                        <button class="btn btn--icon btn--primary" id="btn-play-pause" title="Iniciar"
-                            aria-label="Iniciar simulación">
-                            <span class="icon icon--20 icon--filled" aria-hidden="true">play_arrow</span>
-                        </button>
-                        <button class="btn btn--icon" id="btn-step-back" title="Paso atrás"
-                            aria-label="Retroceder un paso" disabled>
-                            <span class="icon icon--20 icon--filled" aria-hidden="true">skip_previous</span>
-                        </button>
-                        <button class="btn btn--icon" id="btn-step" title="Paso a paso" aria-label="Avanzar un paso">
-                            <span class="icon icon--20 icon--filled" aria-hidden="true">skip_next</span>
+            <!-- TAB 1: SIMULACIÓN -->
+            <div class="rtab-pane active" id="rtab-sim" role="tabpanel">
+                <section class="panel">
+                    <div class="panel__header">
+                        <h2 class="panel__title">Simulación</h2>
+                        <button type="button" class="btn btn--icon btn--xs btn--ghost" id="btn-open-config-sim"
+                            title="Abrir configuración de waves y simulación" aria-label="Configuración">
+                            <span class="icon icon--sm icon--filled" aria-hidden="true">tune</span>
                         </button>
                     </div>
+                    <div class="panel__body">
 
-                    <!-- Modo de enfoque del recorrido -->
-                    <div class="focus-mode-row">
-                        <label class="focus-switch-row" id="btn-focus-mode" role="switch" aria-checked="false"
-                            aria-label="Resaltar ruta">
-                            <span class="switch__text">Resaltar ruta</span>
-                            <span class="switch">
-                                <span class="switch__thumb"></span>
-                            </span>
-                        </label>
-                    </div>
-
-                    <!-- Velocidad -->
-                    <div class="field-group">
-                        <label class="field-label" for="range-speed">
-                            Velocidad: <span id="speed-label">1×</span>
-                        </label>
-                        <input type="range" class="range" id="range-speed" min="1" max="10" step="1" value="1">
-                    </div>
-
-                </div>
-            </section>
-
-
-            <!-- Métricas -->
-            <section class="panel">
-                <h2 class="panel__title">Métricas</h2>
-                <div class="panel__body">
-                    <div class="metrics-grid">
-                        <div class="metric-card">
-                            <span class="metric-card__label">Distancia total</span>
-                            <span class="metric-card__value" id="metric-distance">—</span>
+                        <!-- Estado de los pickers -->
+                        <div class="field-group">
+                            <label class="field-label">Estado de pickers</label>
+                            <div id="fleet-status" class="fleet-status">
+                                <p class="empty-msg">Sin pickers asignados.</p>
+                            </div>
                         </div>
-                        <div class="metric-card">
-                            <span class="metric-card__label">Nodos visitados</span>
-                            <span class="metric-card__value" id="metric-nodes">—</span>
-                        </div>
-                        <div class="metric-card">
-                            <span class="metric-card__label">Aristas recorridas</span>
-                            <span class="metric-card__value" id="metric-edges">—</span>
-                        </div>
-                        <div class="metric-card">
-                            <span class="metric-card__label">Nodos expandidos</span>
-                            <span class="metric-card__value" id="metric-expanded">—</span>
-                        </div>
-                        <div class="metric-card">
-                            <span class="metric-card__label">Tiempo de ejec.</span>
-                            <span class="metric-card__value" id="metric-time">—</span>
-                        </div>
-                        <div class="metric-card">
-                            <span class="metric-card__label">Ticks</span>
-                            <span class="metric-card__value" id="metric-ticks">—</span>
-                        </div>
-                    </div>
 
-                    <!-- Comparación entre estrategias -->
-                    <div class="compare-header">
-                        <span>Comparar estrategias</span>
-                    </div>
-                    <div class="compare-actions">
-                        <button class="btn btn--sm btn--ghost" id="btn-compare"
-                            title="Comparar todas las combinaciones para la wave seleccionada">Por wave</button>
-                        <button class="btn btn--sm btn--primary" id="btn-compare-all"
-                            title="Ejecutar todas las waves en simultáneo para las 4 combinaciones">Todas las
-                            combinaciones</button>
-                    </div>
-                    <div id="compare-result" class="compare-result"></div>
+                        <!-- Controles de reproducción -->
+                        <div class="sim-controls">
+                            <button class="btn btn--icon" id="btn-restart" title="Reiniciar" aria-label="Reiniciar">
+                                <span class="icon icon--20 icon--filled" aria-hidden="true">restart_alt</span>
+                            </button>
+                            <button class="btn btn--icon btn--primary" id="btn-play-pause" title="Iniciar"
+                                aria-label="Iniciar simulación">
+                                <span class="icon icon--20 icon--filled" aria-hidden="true">play_arrow</span>
+                            </button>
+                            <button class="btn btn--icon" id="btn-step-back" title="Paso atrás"
+                                aria-label="Retroceder un paso" disabled>
+                                <span class="icon icon--20 icon--filled" aria-hidden="true">skip_previous</span>
+                            </button>
+                            <button class="btn btn--icon" id="btn-step" title="Paso a paso" aria-label="Avanzar un paso">
+                                <span class="icon icon--20 icon--filled" aria-hidden="true">skip_next</span>
+                            </button>
+                        </div>
 
-                    <!-- Comparación de modos de armado de waves (una tabla por estrategia) -->
-                    <div class="compare-header">
-                        <span>Comparar modos de armado de waves</span>
-                    </div>
-                    <div class="compare-actions">
-                        <button class="btn btn--sm btn--primary" id="btn-compare-waves"
-                            title="Generar waves con los tres modos y comparar las tablas">Comparar armado de
-                            waves</button>
-                    </div>
-                    <div id="compare-waves-result" class="compare-result"></div>
-                </div>
-            </section>
+                        <!-- Live mini ticker -->
+                        <div class="sim-mini-metrics">
+                            <div class="sim-mini-metric">
+                                <span class="sim-mini-metric__label">Ticks</span>
+                                <span class="sim-mini-metric__value" id="sim-mini-ticks">—</span>
+                            </div>
+                            <div class="sim-mini-metric">
+                                <span class="sim-mini-metric__label">Distancia</span>
+                                <span class="sim-mini-metric__value" id="sim-mini-distance">—</span>
+                            </div>
+                        </div>
 
-            <!-- Productos recogidos -->
-            <section class="panel">
-                <div class="panel__header">
-                    <h2 class="panel__title">Productos recogidos</h2>
-                    <span class="panel__count" id="collected-total" title="Productos recogidos">0</span>
-                </div>
-                <div class="panel__body panel__body--scroll" id="collected-list">
-                    <p class="empty-msg">Ninguno todavía.</p>
-                </div>
-            </section>
+                        <!-- Velocidad -->
+                        <div class="field-group">
+                            <label class="field-label" for="range-speed">
+                                Velocidad: <span id="speed-label">1×</span>
+                            </label>
+                            <input type="range" class="range" id="range-speed" min="1" max="10" step="1" value="1">
+                        </div>
+
+                        <!-- Modo de enfoque del recorrido -->
+                        <div class="focus-mode-row">
+                            <label class="focus-switch-row" id="btn-focus-mode" role="switch" aria-checked="false"
+                                aria-label="Resaltar ruta">
+                                <span class="switch__text">Resaltar ruta</span>
+                                <span class="switch">
+                                    <span class="switch__thumb"></span>
+                                </span>
+                            </label>
+                        </div>
+
+                        <!-- Selector de estrategia y algoritmo -->
+                        <div class="field-group">
+                            <label class="field-label" for="select-strategy">Estrategia de recorrido</label>
+                            <select class="select" id="select-strategy">
+                                <option value="nearest">A — Cercanía</option>
+                                <option value="order">B — Orden de pedidos</option>
+                            </select>
+                        </div>
+
+                        <div class="field-group">
+                            <label class="field-label" for="select-buscador">Algoritmo de búsqueda</label>
+                            <select class="select" id="select-buscador">
+                                <option value="bfs">BFS — Búsqueda en anchura</option>
+                                <option value="astar">A* — Heurística Manhattan</option>
+                            </select>
+                        </div>
+
+                    </div>
+                </section>
+            </div>
+
+            <!-- TAB 2: MÉTRICAS Y COMPARACIÓN -->
+            <div class="rtab-pane" id="rtab-metrics" role="tabpanel">
+                <section class="panel">
+                    <h2 class="panel__title">Métricas de ejecución</h2>
+                    <div class="panel__body">
+                        <div class="metrics-grid">
+                            <div class="metric-card">
+                                <span class="metric-card__label">Distancia total</span>
+                                <span class="metric-card__value" id="metric-distance">—</span>
+                            </div>
+                            <div class="metric-card">
+                                <span class="metric-card__label">Nodos visitados</span>
+                                <span class="metric-card__value" id="metric-nodes">—</span>
+                            </div>
+                            <div class="metric-card">
+                                <span class="metric-card__label">Aristas recorridas</span>
+                                <span class="metric-card__value" id="metric-edges">—</span>
+                            </div>
+                            <div class="metric-card">
+                                <span class="metric-card__label">Nodos expandidos</span>
+                                <span class="metric-card__value" id="metric-expanded">—</span>
+                            </div>
+                            <div class="metric-card">
+                                <span class="metric-card__label">Tiempo de ejec.</span>
+                                <span class="metric-card__value" id="metric-time">—</span>
+                            </div>
+                            <div class="metric-card">
+                                <span class="metric-card__label">Ticks</span>
+                                <span class="metric-card__value" id="metric-ticks">—</span>
+                            </div>
+                        </div>
+
+                        <!-- Comparación entre estrategias -->
+                        <div class="compare-header">
+                            <span>Comparar estrategias</span>
+                        </div>
+                        <div class="compare-actions">
+                            <button class="btn btn--sm btn--secondary" id="btn-compare"
+                                title="Comparar todas las combinaciones para la wave seleccionada">
+                                <span class="icon icon--sm icon--filled" aria-hidden="true">compare_arrows</span>
+                                Wave seleccionada
+                            </button>
+                            <button class="btn btn--sm btn--secondary" id="btn-compare-all"
+                                title="Ejecutar todas las waves en simultáneo para las 4 combinaciones">
+                                <span class="icon icon--sm icon--filled" aria-hidden="true">table_chart</span>
+                                Todas las combinaciones
+                            </button>
+                        </div>
+
+                        <!-- Comparación de modos de armado de waves -->
+                        <div class="compare-header">
+                            <span>Comparar armado de waves</span>
+                        </div>
+                        <div class="compare-actions">
+                            <button class="btn btn--sm btn--secondary" id="btn-compare-waves"
+                                title="Generar waves con los tres modos y comparar las tablas">
+                                <span class="icon icon--sm icon--filled" aria-hidden="true">bar_chart</span>
+                                Comparar modos de waves
+                            </button>
+                        </div>
+
+                        <button type="button" class="btn btn--sm btn--ghost compare-reopen-btn" id="btn-open-compare-modal"
+                            disabled title="Abrir tabla de la última comparación realizada">
+                            <span class="icon icon--sm icon--filled" aria-hidden="true">visibility</span>
+                            Ver últimos resultados
+                        </button>
+                    </div>
+                </section>
+            </div>
+
+            <!-- TAB 3: PRODUCTOS RECOGIDOS -->
+            <div class="rtab-pane" id="rtab-collected" role="tabpanel">
+                <section class="panel panel--collected">
+                    <div class="panel__header">
+                        <h2 class="panel__title">Productos recogidos</h2>
+                    </div>
+                    <div class="panel__body panel__body--scroll panel__body--full" id="collected-list">
+                        <p class="empty-msg">Ninguno todavía.</p>
+                    </div>
+                </section>
+            </div>
 
         </aside>
     </main>
@@ -485,9 +555,9 @@
                         la herramienta <strong>Puerta</strong> <span
                             class="icon icon--14 icon--filled">garage_door</span> y haz click en el
                         <strong>borde</strong> del warehouse. Necesitas al menos 1.</p>
-                    <p class="wizard-hint">Tipos: <strong style="color:#22c55e">IN</strong> = entrada &nbsp;|&nbsp;
-                        <strong style="color:#f97316">OUT</strong> = salida &nbsp;|&nbsp; <strong
-                            style="color:#a78bfa">IO</strong> = ambas.</p>
+                    <p class="wizard-hint">Tipos: <strong class="door-type-label door-type-label--in">IN</strong> = entrada &nbsp;|&nbsp;
+                        <strong class="door-type-label door-type-label--out">OUT</strong> = salida &nbsp;|&nbsp; <strong
+                            class="door-type-label door-type-label--both">IO</strong> = ambas.</p>
                 </div>
 
                 <!-- PASO 3: Zonas de Despacho -->
@@ -688,12 +758,10 @@
             </div>
 
             <div class="modal__body">
-                <div class="form-row">
-                    <span id="label-prod-cell" class="modal__subtitle"
-                        style="font-size:.72rem;color:var(--color-accent,#4f9cf9);font-family:'JetBrains Mono',monospace;">Celda:
+                <div class="form-row modal-prod-meta">
+                    <span id="label-prod-cell" class="modal__subtitle modal-prod-meta__cell">Celda:
                         (—, —)</span>
-                    <span id="label-prod-id" class="modal__subtitle"
-                        style="font-size:.72rem;color:var(--color-text-muted,#94a3b8);font-family:'JetBrains Mono',monospace;text-align:right;display:block;width:100%;">ID:
+                    <span id="label-prod-id" class="modal__subtitle modal-prod-meta__id">ID:
                         PRD—</span>
                 </div>
                 <div class="form-group">
@@ -702,7 +770,7 @@
                     <input class="form-input" type="text" id="input-prod-name" placeholder="ej: Auriculares BT"
                         maxlength="60" autocomplete="off">
                 </div>
-                <div class="form-row" style="grid-template-columns: 1fr 1fr 1fr;">
+                <div class="form-row form-row--3">
                     <div class="form-group">
                         <label class="form-label" for="input-prod-qty">Cantidad</label>
                         <input class="form-input form-input--num" type="number" id="input-prod-qty" min="1" max="9999"
@@ -802,6 +870,114 @@
     <!-- ═══════════════════════════════════════════════════
          TOAST
     ════════════════════════════════════════════════════ -->
+    <!-- ═════════════════════════════════════════════════════
+         MODAL: CONFIGURACIÓN CENTRALIZADA (waves y simulación)
+    ═════════════════════════════════════════════════════ -->
+    <div class="modal" id="modal-config" role="dialog" aria-modal="true" aria-labelledby="modal-config-title">
+        <div class="modal__overlay"></div>
+        <div class="modal__content modal__content--md">
+            <div class="modal__header">
+                <span class="modal__icon" aria-hidden="true"><span class="icon icon--20 icon--filled">tune</span></span>
+                <h2 class="modal__title" id="modal-config-title">Configuración de Waves y Simulación</h2>
+            </div>
+
+            <div class="modal__body">
+                <div class="config-lock-notice" id="cfg-lock-notice" style="display:none">
+                    <span class="icon icon--16 icon--filled" aria-hidden="true">info</span>
+                    <span>Reiniciá o finalizá la simulación activa para modificar estos parámetros.</span>
+                </div>
+
+                <div class="config-section">
+                    <h3 class="config-section__title">Capacidad y armado de waves</h3>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label class="form-label" for="input-cfg-wave-orders">Máx. pedidos / wave</label>
+                            <input class="form-input form-input--num" type="number" id="input-cfg-wave-orders" min="1"
+                                max="100" step="1" value="5">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label" for="input-cfg-wave-products">Máx. unidades / wave</label>
+                            <input class="form-input form-input--num" type="number" id="input-cfg-wave-products" min="1"
+                                max="5000" step="1" value="20">
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="select-onda">Modo de armado de waves</label>
+                        <select class="select" id="select-onda">
+                            <option value="por_pedido">Pedidos completos</option>
+                            <option value="por_cercania" selected>Cercanía entre pedidos</option>
+                            <option value="solo_cercania">Cercanía sin prioridad</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="config-section">
+                    <h3 class="config-section__title">Recorrido y pickers</h3>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label class="form-label" for="select-cfg-strategy">Estrategia</label>
+                            <select class="select" id="select-cfg-strategy">
+                                <option value="nearest">A — Cercanía</option>
+                                <option value="order">B — Orden de pedidos</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label" for="select-cfg-buscador">Búsqueda</label>
+                            <select class="select" id="select-cfg-buscador">
+                                <option value="bfs">BFS</option>
+                                <option value="astar">A* (Manhattan)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="input-cfg-picker-cap">Capacidad por defecto de nuevos pickers (kg)</label>
+                        <input class="form-input form-input--num" type="number" id="input-cfg-picker-cap" min="1"
+                            max="9999" step="1" value="100">
+                    </div>
+                </div>
+
+                <div class="generate-error" id="config-error" style="display:none"></div>
+            </div>
+
+            <div class="modal__footer">
+                <button class="btn btn--ghost" id="btn-cancel-config">Cerrar</button>
+                <button class="btn btn--secondary" id="btn-save-config">Guardar</button>
+                <button class="btn btn--primary" id="btn-apply-regen-waves">
+                    <span class="icon icon--16 icon--filled" aria-hidden="true">bolt</span>
+                    Aplicar y regenerar waves
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ═════════════════════════════════════════════════════
+         MODAL: COMPARACIÓN DE ESTRATEGIAS Y WAVES
+    ═════════════════════════════════════════════════════ -->
+    <div class="modal" id="modal-compare" role="dialog" aria-modal="true" aria-labelledby="modal-compare-title">
+        <div class="modal__overlay"></div>
+        <div class="modal__content modal__content--lg">
+            <div class="modal__header">
+                <span class="modal__icon" aria-hidden="true"><span class="icon icon--20 icon--filled">analytics</span></span>
+                <h2 class="modal__title" id="modal-compare-title">Comparación</h2>
+                <button type="button" class="btn btn--icon btn--xs btn--ghost modal__close" id="btn-close-compare-top"
+                    title="Cerrar" aria-label="Cerrar">
+                    <span class="icon icon--sm" aria-hidden="true">close</span>
+                </button>
+            </div>
+            <div class="modal__body">
+                <div class="compare-modal-tabs" id="compare-modal-tabs" style="display:none">
+                    <button type="button" class="compare-modal-tab active" data-ctab="strategies">Estrategias y algoritmos</button>
+                    <button type="button" class="compare-modal-tab" data-ctab="waves">Modos de armado de waves</button>
+                </div>
+                <div id="compare-result" class="compare-result compare-result--modal"></div>
+                <div id="compare-waves-result" class="compare-result compare-result--modal" style="display:none"></div>
+            </div>
+            <div class="modal__footer">
+                <button class="btn btn--ghost" id="btn-close-compare">Cerrar</button>
+            </div>
+        </div>
+    </div>
+
     <!-- ═════════════════════════════════════════════════════
          MODAL: DETALLE DE WAVE (consultar)
     ═════════════════════════════════════════════════════ -->

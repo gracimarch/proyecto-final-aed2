@@ -84,16 +84,17 @@ class WarehouseRenderer {
         this.ctx     = canvas.getContext('2d');
         this.scenario = null;
 
-        // ── Capa estática pre-renderizada (offscreen canvas) ─────────
-        // Toda la geometría del warehouse (piso, grilla, pasillos, racks…)
-        // se dibuja una sola vez acá y luego se blitea con un único
-        // drawImage() por frame.
+        // Capa estática pre-renderizada (offscreen canvas)
         this._staticCanvas = document.createElement('canvas');
         this._staticCtx    = this._staticCanvas.getContext('2d');
         this._staticDirty  = true;   // fuerza el primer render de la capa
         this._staticScale  = 1;      // píxeles de capa por unidad world
         this._staticContentW = 0;    // área realmente dibujada (px de capa)
         this._staticContentH = 0;
+        this._zoomRebuildTimer = null;
+        this._dpr   = Math.min(window.devicePixelRatio || 1, 2);
+        this._viewW = 0;
+        this._viewH = 0;
 
         // Callback de "render bajo demanda" (lo conecta WarehouseEditor).
         this.onDirty = null;
@@ -254,8 +255,14 @@ class WarehouseRenderer {
     set zoom(v) {
         if (this._zoom === v) return;
         this._zoom = v;
-        // La capa estática se genera a la resolución del zoom actual.
-        this.invalidateStaticLayer();
+        // Redibujar de inmediato escalando la capa en caché y regenerar en alta
+        // resolución con un breve debounce para evitar jank durante wheel zoom.
+        this._markDirty();
+        clearTimeout(this._zoomRebuildTimer);
+        this._zoomRebuildTimer = setTimeout(() => {
+            this._zoomRebuildTimer = null;
+            this.invalidateStaticLayer();
+        }, 120);
     }
 
     // ── Render bajo demanda ───────────────────────────────────────
@@ -368,11 +375,26 @@ class WarehouseRenderer {
         if (!p) return;
         const w = p.clientWidth;
         const h = p.clientHeight;
-        if (this.canvas.width === w && this.canvas.height === h) return;
-        this.canvas.width  = w;
-        this.canvas.height = h;
-        // El tamaño del viewport cambió: recalcular en el próximo frame.
-        this.invalidateStaticLayer();
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const pw = Math.max(1, Math.round(w * dpr));
+        const ph = Math.max(1, Math.round(h * dpr));
+        const dprChanged = this._dpr !== dpr;
+        this._dpr = dpr;
+        this._viewW = w;
+        this._viewH = h;
+        if (this.canvas.width === pw && this.canvas.height === ph && !dprChanged) return;
+        this.canvas.width  = pw;
+        this.canvas.height = ph;
+        // El tamaño del viewport no cambia la geometría del warehouse: basta con
+        // repintar inmediatamente usando la capa estática en caché (sin flicker).
+        if (dprChanged) {
+            this._staticDirty = true;
+        }
+        if (typeof this.onDirty === 'function') {
+            this.render();
+        } else {
+            this._markDirty();
+        }
     }
 
     // ── Scenario ──────────────────────────────────────────────────
@@ -416,10 +438,12 @@ class WarehouseRenderer {
 
     _centerView() {
         if (!this.scenario) return;
+        const vw = this._viewW || this.canvas.clientWidth || this.canvas.width;
+        const vh = this._viewH || this.canvas.clientHeight || this.canvas.height;
         const totalW = this.scenario.width  * CELL * this.zoom;
         const totalH = this.scenario.height * CELL * this.zoom;
-        this.panX = Math.max(20, (this.canvas.width  - totalW) / 2);
-        this.panY = Math.max(20, (this.canvas.height - totalH) / 2);
+        this.panX = Math.max(20, (vw - totalW) / 2);
+        this.panY = Math.max(20, (vh - totalH) / 2);
     }
 
     // ── Coordenadas ───────────────────────────────────────────────
@@ -464,8 +488,11 @@ class WarehouseRenderer {
     }
 
     zoomReset() {
-        this.zoom = 1;
+        clearTimeout(this._zoomRebuildTimer);
+        this._zoomRebuildTimer = null;
+        this._zoom = 1;
         this._centerView();
+        this.invalidateStaticLayer();
     }
 
     // ── Capa estática (offscreen) ─────────────────────────────────
@@ -497,8 +524,9 @@ class WarehouseRenderer {
         // 1 px de capa por px de pantalla al zoom actual (blit 1:1 = nítido).
         // Se limita el tamaño para no exceder los límites de canvas/GPU en
         // escenarios grandes con zoom alto (en ese caso se reescala levemente).
-        const targetW = worldW * this.zoom;
-        const targetH = worldH * this.zoom;
+        const dpr = this._dpr || 1;
+        const targetW = worldW * this.zoom * dpr;
+        const targetH = worldH * this.zoom * dpr;
         const MAX_DIM  = 8192;
         const MAX_AREA = 32 * 1024 * 1024;   // ~32 MPx
         let q = 1;
@@ -521,7 +549,7 @@ class WarehouseRenderer {
             this._staticCtx.clearRect(0, 0, sw, sh);
         }
 
-        this._staticScale = this.zoom * q;   // px de capa por unidad world
+        this._staticScale = this.zoom * dpr * q;   // px de capa por unidad world
         // Área realmente dibujada dentro del canvas (puede quedar < 1 px de
         // margen por el ceil). Se usa como source rect para un blit 1:1.
         this._staticContentW = worldW * this._staticScale;
@@ -558,11 +586,14 @@ class WarehouseRenderer {
 
     render() {
         const ctx = this.ctx;
-        const W   = this.canvas.width;
-        const H   = this.canvas.height;
+        const dpr = this._dpr || 1;
+        const W   = this._viewW || (this.canvas.width / dpr);
+        const H   = this._viewH || (this.canvas.height / dpr);
 
         // Paleta cacheada: no se toca getComputedStyle por frame.
         const theme = this._theme;
+
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
         // Limpiar
         ctx.clearRect(0, 0, W, H);
@@ -1287,22 +1318,24 @@ class WarehouseRenderer {
         const drawImg  = (animImg && animImg.complete && animImg.naturalWidth > 0)
                             ? animImg : idleImg;
 
+        if (isSelected) {
+            ctx.save();
+            ctx.strokeStyle = rgba(picker.color, 0.28);
+            ctx.lineWidth   = 5;
+            ctx.beginPath();
+            ctx.arc(cx, cy, CELL * 0.44, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+        }
+
         if (drawImg && drawImg.complete && drawImg.naturalWidth > 0) {
             ctx.save();
             ctx.imageSmoothingEnabled = false;
-            if (isSelected) {
-                ctx.shadowColor = picker.color;
-                ctx.shadowBlur  = 14;
-            }
             ctx.drawImage(drawImg, 0, 0, FW, FH, drawX, drawY, spriteW, spriteH);
             ctx.restore();
         } else {
             // Fallback geométrico
             ctx.save();
-            if (isSelected) {
-                ctx.shadowColor = picker.color;
-                ctx.shadowBlur  = 14;
-            }
             ctx.fillStyle = picker.color;
             ctx.beginPath();
             ctx.ellipse(cx, cy + CELL * 0.1, CELL * 0.18, CELL * 0.22, 0, 0, Math.PI * 2);

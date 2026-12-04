@@ -1,12 +1,13 @@
 /* ================================================================
-   MATERIAL SYMBOLS ROUNDED — fuente de iconos (variable font local)
+   MATERIAL SYMBOLS ROUNDED — fuente de iconos (subset woff2 + fallback)
 ================================================================ */
 @font-face {
     font-family: 'Material Symbols Rounded';
     font-style: normal;
     font-weight: 100 700;
-    font-display: block;
-    src: url('../fonts/MaterialSymbolsRounded.ttf') format('truetype');
+    font-display: swap;
+    src: url('../fonts/MaterialSymbolsRounded.woff2') format('woff2'),
+         url('../fonts/MaterialSymbolsRounded.ttf') format('truetype');
 }
 
 .icon {
@@ -65,10 +66,21 @@
 
     --color-primary:     #4f9cf9;
     --color-primary-hover: #6db0ff;
+    --color-on-primary:  #0f0f0f;
+    --color-primary-tint: rgba(79, 156, 249, 0.12);
+    --color-primary-border: rgba(79, 156, 249, 0.35);
     --color-accent:      #f9a84f;
     --color-success:     #4fc97f;
     --color-danger:      #f94f4f;
+    --color-danger-tint: rgba(249, 79, 79, 0.12);
+    --color-danger-border: rgba(249, 79, 79, 0.32);
     --color-warning:     #f9d44f;
+    --color-warning-tint: rgba(249, 212, 79, 0.14);
+    --color-warning-border: rgba(249, 212, 79, 0.40);
+    --color-surface-hover: rgba(255, 255, 255, 0.04);
+    --color-door-in:     #22c55e;
+    --color-door-out:    #f97316;
+    --color-door-both:   #a78bfa;
 
     /* Tipografía */
     --font-mono:         "JetBrains Mono", monospace;
@@ -113,4 +125,18 @@
 
     --color-primary:     #2563eb;
     --color-primary-hover: #1d4ed8;
+    --color-on-primary:  #ffffff;
+    --color-primary-tint: rgba(37, 99, 235, 0.10);
+    --color-primary-border: rgba(37, 99, 235, 0.30);
+    --color-success:     #16a34a;
+    --color-danger:      #dc2626;
+    --color-danger-tint: rgba(220, 38, 38, 0.10);
+    --color-danger-border: rgba(220, 38, 38, 0.28);
+    --color-warning:     #d97706;
+    --color-warning-tint: rgba(217, 119, 6, 0.12);
+    --color-warning-border: rgba(217, 119, 6, 0.32);
+    --color-surface-hover: rgba(0, 0, 0, 0.03);
+    --color-door-in:     #16a34a;
+    --color-door-out:    #ea580c;
+    --color-door-both:   #7c3aed;
 }

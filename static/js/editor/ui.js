@@ -158,19 +158,70 @@ function _activeScenario() { return _wizardScenario || _scenario; }
 // ── Init ──────────────────────────────────────────────────────────
 
 function initEditorUI() {
-    // Zoom
-    DOM.btnZoomIn().addEventListener('click',    () => _renderer?.zoomBy(1.2, _renderer.canvas.width / 2, _renderer.canvas.height / 2));
-    DOM.btnZoomOut().addEventListener('click',   () => _renderer?.zoomBy(0.85, _renderer.canvas.width / 2, _renderer.canvas.height / 2));
+    // Zoom (usa dimensiones CSS lógicas para centrar correctamente en HiDPI)
+    DOM.btnZoomIn().addEventListener('click', () => {
+        if (!_renderer) return;
+        const w = _renderer._viewW || _renderer.canvas.clientWidth || _renderer.canvas.width;
+        const h = _renderer._viewH || _renderer.canvas.clientHeight || _renderer.canvas.height;
+        _renderer.zoomBy(1.2, w / 2, h / 2);
+    });
+    DOM.btnZoomOut().addEventListener('click', () => {
+        if (!_renderer) return;
+        const w = _renderer._viewW || _renderer.canvas.clientWidth || _renderer.canvas.width;
+        const h = _renderer._viewH || _renderer.canvas.clientHeight || _renderer.canvas.height;
+        _renderer.zoomBy(0.85, w / 2, h / 2);
+    });
     DOM.btnZoomReset().addEventListener('click', () => _renderer?.zoomReset());
 
     // Toolbar de herramientas
     DOM.toolBtns().forEach(btn => {
         btn.addEventListener('click', () => {
-            DOM.toolBtns().forEach(b => b.classList.remove('active'));
-            btn.classList.add('active');
-            _editor?.setMode(btn.dataset.tool);
+            _setActiveTool(btn.dataset.tool);
         });
     });
+    _updateToolContext('select');
+
+    // Botón cerrar del inspector contextual de selección
+    const btnCloseSelection = document.getElementById('btn-close-selection');
+    if (btnCloseSelection) {
+        btnCloseSelection.addEventListener('click', () => {
+            _hideSelection();
+            if (_renderer) {
+                _renderer.selectedElement = null;
+                _renderer.requestRender();
+            }
+        });
+    }
+
+    // Leyenda colapsable de atajos de teclado
+    const btnToggleLegend = document.getElementById('btn-toggle-legend');
+    const canvasLegend = document.getElementById('canvas-legend');
+    if (btnToggleLegend && canvasLegend) {
+        const applyLegendState = (visible) => {
+            canvasLegend.classList.toggle('canvas-legend--visible', visible);
+            btnToggleLegend.classList.toggle('active', visible);
+            btnToggleLegend.setAttribute('aria-pressed', String(visible));
+        };
+        applyLegendState(localStorage.getItem('wh-legend-visible') === '1');
+        btnToggleLegend.addEventListener('click', () => {
+            const next = !canvasLegend.classList.contains('canvas-legend--visible');
+            applyLegendState(next);
+            localStorage.setItem('wh-legend-visible', next ? '1' : '0');
+        });
+    }
+
+    // Configuración centralizada (waves y simulación)
+    ['btn-config', 'btn-wave-config', 'wave-config-summary', 'btn-open-config-sim'].forEach(id => {
+        document.getElementById(id)?.addEventListener('click', () => openModalConfig());
+    });
+    document.getElementById('btn-cancel-config')?.addEventListener('click', () => closeModalConfig());
+    document.getElementById('modal-config')?.addEventListener('click', e => {
+        if (_clickEnOverlay(e, document.getElementById('modal-config'))) closeModalConfig();
+    });
+    document.getElementById('btn-save-config')?.addEventListener('click', () => _saveConfigChanges({ regenerateWaves: false }));
+    document.getElementById('btn-apply-regen-waves')?.addEventListener('click', () => _saveConfigChanges({ regenerateWaves: true }));
+    document.getElementById('select-onda')?.addEventListener('change', () => updateWaveConfigSummary());
+    updateWaveConfigSummary();
 
     // Modal nuevo escenario / wizard
     DOM.btnNew().addEventListener('click', () => openModalNew());
@@ -1729,6 +1780,7 @@ function _updateSidebarInfo() {
     const addBtn = DOM.btnPickerAdd();
     if (addBtn) addBtn.disabled = locked;
     _updatePickersList();
+    updateWaveConfigSummary();
 }
 
 /**
@@ -1816,6 +1868,7 @@ function _updateCanvasStatus() {
     const addBtn = DOM.btnPickerAdd();
     if (addBtn) addBtn.disabled = locked;
     _updatePickersList();
+    updateWaveConfigSummary();
 }
 
 // ── Guardar / Cargar ──────────────────────────────────────────────
@@ -1929,6 +1982,7 @@ function _showLoadedScenario(data) {
     _hideSelection();
     renderOrdersList();
     _resetUndoHistory();
+    updateWaveConfigSummary();
 }
 
 async function _loadScenarioFromText(texto) {
@@ -2091,9 +2145,127 @@ function openModalGenerate() {
         _doCloseModalNew();
     }
     _setGenerateError('');
+    if (_scenario) {
+        if (DOM.inputGenWaveOrders()) DOM.inputGenWaveOrders().value = _scenario.waveMaxPedidos;
+        if (DOM.inputGenWaveProducts()) DOM.inputGenWaveProducts().value = _scenario.waveMaxProductos;
+    }
     DOM.modalGenerate().classList.add('open');
     DOM.inputGenName().focus();
     DOM.inputGenName().select();
+}
+
+// ── Modal: Configuración centralizada (waves y simulación) ────────
+
+const ONDA_SHORT_LABELS = {
+    por_pedido:    'Pedidos completos',
+    por_cercania:  'Cercanía',
+    solo_cercania: 'Sin prioridad',
+};
+
+function updateWaveConfigSummary() {
+    const textEl = document.getElementById('wave-config-summary-text');
+    if (!textEl) return;
+    const sc = _activeScenario();
+    const maxOrders = sc?.waveMaxPedidos ?? 5;
+    const maxUnits  = sc?.waveMaxProductos ?? 20;
+    const ondaVal   = document.getElementById('select-onda')?.value || 'por_cercania';
+    const ondaLabel = ONDA_SHORT_LABELS[ondaVal] || ondaVal;
+    textEl.textContent = `Máx ${maxOrders} ped · ${maxUnits} uds · ${ondaLabel}`;
+}
+
+function openModalConfig() {
+    const modal = document.getElementById('modal-config');
+    if (!modal) return;
+    const sc = _activeScenario();
+    const locked = typeof simIsEditingLocked === 'function' && simIsEditingLocked();
+
+    const inpWaveOrders   = document.getElementById('input-cfg-wave-orders');
+    const inpWaveProducts = document.getElementById('input-cfg-wave-products');
+    const selOnda         = document.getElementById('select-onda');
+    const selStrat        = document.getElementById('select-cfg-strategy');
+    const selBusc         = document.getElementById('select-cfg-buscador');
+    const inpPickerCap    = document.getElementById('input-cfg-picker-cap');
+    const lockNotice      = document.getElementById('cfg-lock-notice');
+    const errEl           = document.getElementById('config-error');
+    const btnSave         = document.getElementById('btn-save-config');
+    const btnApplyRegen   = document.getElementById('btn-apply-regen-waves');
+
+    if (inpWaveOrders)   inpWaveOrders.value   = sc ? sc.waveMaxPedidos : 5;
+    if (inpWaveProducts) inpWaveProducts.value = sc ? sc.waveMaxProductos : 20;
+    if (selStrat)        selStrat.value        = document.getElementById('select-strategy')?.value || 'nearest';
+    if (selBusc)         selBusc.value         = document.getElementById('select-buscador')?.value || 'bfs';
+    if (inpPickerCap)    inpPickerCap.value    = DOM.inputPickerCap()?.value || '100';
+
+    if (errEl) { errEl.textContent = ''; errEl.style.display = 'none'; }
+    if (lockNotice) lockNotice.style.display = locked ? 'flex' : 'none';
+
+    [inpWaveOrders, inpWaveProducts, selOnda, selStrat, selBusc, inpPickerCap].forEach(el => {
+        if (el) el.disabled = locked;
+    });
+    if (btnSave) btnSave.disabled = locked;
+    if (btnApplyRegen) {
+        const canRegen = !locked && !!_scenario && (_scenario.orders?.length > 0);
+        btnApplyRegen.disabled = !canRegen;
+    }
+
+    modal.classList.add('open');
+}
+
+function closeModalConfig() {
+    document.getElementById('modal-config')?.classList.remove('open');
+}
+
+async function _saveConfigChanges({ regenerateWaves = false } = {}) {
+    if (typeof simIsEditingLocked === 'function' && simIsEditingLocked()) return;
+    const errEl = document.getElementById('config-error');
+    const setErr = (msg) => {
+        if (!errEl) return;
+        errEl.textContent = msg || '';
+        errEl.style.display = msg ? '' : 'none';
+    };
+    setErr('');
+
+    try {
+        const waveOrders = _enteroDeInput(
+            document.getElementById('input-cfg-wave-orders'), 'Máx. pedidos por wave', 1, 100
+        );
+        const waveProducts = _enteroDeInput(
+            document.getElementById('input-cfg-wave-products'), 'Máx. unidades por wave', 1, 5000
+        );
+        const pickerCap = _enteroDeInput(
+            document.getElementById('input-cfg-picker-cap'), 'Capacidad por defecto de pickers', 1, 9999
+        );
+
+        const cfgStrat = document.getElementById('select-cfg-strategy')?.value;
+        const cfgBusc  = document.getElementById('select-cfg-buscador')?.value;
+        const mainStrat = document.getElementById('select-strategy');
+        const mainBusc  = document.getElementById('select-buscador');
+        if (mainStrat && cfgStrat) mainStrat.value = cfgStrat;
+        if (mainBusc && cfgBusc)   mainBusc.value  = cfgBusc;
+        if (DOM.inputPickerCap())  DOM.inputPickerCap().value = String(pickerCap);
+
+        const sc = _activeScenario();
+        if (sc) {
+            const changedLimits = (sc.waveMaxPedidos !== waveOrders) || (sc.waveMaxProductos !== waveProducts);
+            if (changedLimits) {
+                _withUndo(() => {
+                    sc.waveMaxPedidos = waveOrders;
+                    sc.waveMaxProductos = waveProducts;
+                });
+            }
+        }
+
+        updateWaveConfigSummary();
+        closeModalConfig();
+
+        if (regenerateWaves && typeof simGenerateWaves === 'function') {
+            await simGenerateWaves();
+        } else {
+            showToast('Configuración actualizada.', 'success');
+        }
+    } catch (err) {
+        setErr(err.message || 'Valores inválidos.');
+    }
 }
 
 function closeModalGenerate() {
@@ -2302,6 +2474,7 @@ function _applyUndoSnapshot(snapshot) {
     _updatePickersList();
     _updateCanvasStatus();
     renderOrdersList();
+    updateWaveConfigSummary();
 }
 
 function _undo() {
@@ -2402,6 +2575,9 @@ function _onKeyDown(e) {
         closeModalGenerate();
         closeModalProduct();
         closeModalOrder();
+        closeModalConfig();
+        if (typeof simCloseCompareModal === 'function') simCloseCompareModal();
+        if (typeof simCloseWaveDetail === 'function') simCloseWaveDetail();
         _hideSelection();
         _editor?.setMode('select');
         _setActiveTool('select');
@@ -2425,10 +2601,17 @@ function _onKeyDown(e) {
     }
 }
 
+function _updateToolContext(tool) {
+    document.querySelectorAll('.tool-context').forEach(ctx => {
+        ctx.classList.toggle('visible', ctx.dataset.forTool === tool);
+    });
+}
+
 function _setActiveTool(tool) {
     DOM.toolBtns().forEach(b => {
         b.classList.toggle('active', b.dataset.tool === tool);
     });
+    _updateToolContext(tool);
     _editor?.setMode(tool);
 }
 
