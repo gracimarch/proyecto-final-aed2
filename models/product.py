@@ -29,14 +29,14 @@ class Product:
         cantidad_disponible: int,
         peso_kg: float,
     ):
-        if cantidad_disponible < 0:
-            raise ValueError(f"El stock no puede ser negativo: {cantidad_disponible}")
-        if len(location) != 3:
-            raise ValueError(f"La ubicación debe ser una lista [x, y, z]: {location}")
+        if isinstance(cantidad_disponible, bool) or not isinstance(cantidad_disponible, int) or cantidad_disponible < 0:
+            raise ValueError(f"El stock debe ser un entero no negativo: {cantidad_disponible}")
+        if len(location) != 3 or any(isinstance(c, bool) or not isinstance(c, int) for c in location):
+            raise ValueError(f"La ubicación debe ser una lista de 3 enteros [x, y, z]: {location}")
         if location[2] < 1:
             raise ValueError(f"El nivel z debe ser >= 1: {location[2]}")
-        if peso_kg < 0:
-            raise ValueError(f"El peso no puede ser negativo: {peso_kg}")
+        if isinstance(peso_kg, bool) or not isinstance(peso_kg, (int, float)) or peso_kg <= 0:
+            raise ValueError(f"El peso debe ser positivo: {peso_kg}")
 
         self.product_id = product_id
         self.name = name

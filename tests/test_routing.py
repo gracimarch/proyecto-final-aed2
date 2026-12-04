@@ -9,7 +9,9 @@ from algorithms.routing import (
     plan_route,
     validate_reachability,
 )
-from models.warehouse import Warehouse
+from models.picker import Picker
+from models.product import Product
+from models.warehouse import Aisle, DispatchZone, Door, Rack, Warehouse
 from models.wave_manager import WaveManager
 
 
@@ -211,7 +213,41 @@ class TestRouting(unittest.TestCase):
         productos = [p_id for _, p_ids in res.paradas for p_id in p_ids]
 
         self.assertLess(productos.index("P006"), productos.index("P005"))
-        self.assertEqual(res.distancia_total, 48)
+        self.assertEqual(res.descargas[0][1], "ZONA_A")
+        self.assertEqual(res.distancia_total, 55)
+
+    def test_descarga_evita_zona_inbound(self):
+        data = copy.deepcopy(self.data)
+        data["pickers"] = [p for p in data["pickers"] if p["id"] == "PK_01"]
+        wh = Warehouse.from_dict(data)
+        wm = WaveManager.from_dict(data, wh)
+        wm.generate_waves(estrategia_wave="por_cercania")
+        wave = wm.get_waves()[0]
+
+        res = plan_route(wave, wh, wm.graph, "cercania", "bfs", inicio=(1, 3))
+        zonas_usadas = {z for _, z, _ in res.descargas}
+        self.assertEqual(zonas_usadas, {"ZONA_A"})
+
+    def test_validate_reachability_detecta_zona_secundaria_aislada(self):
+        wh = Warehouse("WH_Z_AISLADA", 10, 8)
+        wh.add_door(Door("D1", (2, 0), "OUTBOUND"))
+        wh.add_dispatch_zone(DispatchZone("Z1", "D1", 1, 1, 2, 1, 100.0))
+        wh.add_door(Door("D2", (9, 7), "OUTBOUND"))
+        wh.add_dispatch_zone(DispatchZone("Z2", "D2", 8, 6, 2, 1, 100.0))
+        wh.add_rack(Rack("R2", 8, 4, 2, 2))
+        # Encerrar los únicos accesos de Z2 ((7,6) y (8,7)) sin salida de retorno
+        wh.add_aisle(Aisle("A_76", 7, 6, 1, 1, "E"))
+        wh.add_aisle(Aisle("A_87", 8, 7, 1, 1, "E"))
+        wh.add_aisle(Aisle("A_77", 7, 7, 1, 1, "S"))
+        wh.add_aisle(Aisle("A_75", 7, 5, 1, 1, "N"))
+        wh.add_rack(Rack("R1", 4, 3, 2, 2))
+        wh.add_product(Product("P1", "Prod", "R1", [4, 3, 1], 5, 1.0))
+        wh.add_picker(Picker("PK1", (0, 2), 50.0))
+        wh.seal()
+
+        graph = generate_graph(wh)
+        with self.assertRaises(ValueError):
+            validate_reachability(wh, graph)
 
     def test_orden_no_aplica_la_regla_de_pasillo(self):
         # La estrategia "orden" mantiene el orden de los pedidos: no se toca.

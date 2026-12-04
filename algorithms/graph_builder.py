@@ -234,23 +234,61 @@ def _picker_starts(
     return starts
 
 
+def _dispatch_zone_access_cells(
+    warehouse: Warehouse | None,
+    graph: Graph,
+) -> set[tuple[int, int]]:
+    """
+    Celdas del grafo adyacentes a las zonas de despacho (priorizando OUTBOUND/AMBOS).
+    Sirven como ancla del núcleo cuando los pickers arrancan en un corredor de entrada.
+    """
+    if warehouse is None or not warehouse.dispatch_zones:
+        return set()
+    door_tipos = {d.door_id: d.tipo for d in warehouse.doors}
+    expedicion = [
+        z for z in warehouse.dispatch_zones
+        if door_tipos.get(z.puerta_id) in ("OUTBOUND", "AMBOS")
+    ]
+    zonas = expedicion if expedicion else list(warehouse.dispatch_zones)
+    celdas: set[tuple[int, int]] = set()
+    for zona in zonas:
+        for dx in range(zona.ancho):
+            for dy in range(zona.alto):
+                cx, cy = zona.x + dx, zona.y + dy
+                for ox, oy in DIRECCIONES:
+                    cand = (cx + ox, cy + oy)
+                    if graph.has_node(cand):
+                        celdas.add(cand)
+    return celdas
+
+
 def _main_core(
     graph: Graph,
     rev: dict[tuple[int, int], list[tuple[int, int]]],
     starts: list[tuple[int, int]],
+    warehouse: Warehouse | None = None,
 ) -> set[tuple[int, int]]:
     """
-    SCC principal de circulación: la que contiene más pickers.
+    SCC principal de circulación: la que contiene zonas de despacho y más pickers.
 
     Si hay empate se elige la SCC más grande. Es el "núcleo" al que tienen
     que poder volver los pickers; las celdas que no pueden volver a él son
     callejones sin salida y no se usan para navegar.
     """
+    zone_cells = _dispatch_zone_access_cells(warehouse, graph)
+    seeds = list(starts)
+    vistos_seed = set(seeds)
+    for zc in sorted(zone_cells):
+        if zc not in vistos_seed:
+            vistos_seed.add(zc)
+            seeds.append(zc)
+
     sccs = []
-    for start in starts:
-        comp = _strongly_connected_component(graph, rev, start)
-        if not any(comp == otra for otra in sccs):
-            sccs.append(comp)
+    for seed in seeds:
+        if any(seed in comp for comp in sccs):
+            continue
+        comp = _strongly_connected_component(graph, rev, seed)
+        sccs.append(comp)
 
     if len(sccs) == 0:
         return set()
@@ -258,6 +296,7 @@ def _main_core(
     return max(
         sccs,
         key=lambda comp: (
+            1 if (zone_cells & comp) else 0,
             sum(1 for start in starts if start in comp),
             len(comp),
         ),
@@ -284,7 +323,7 @@ def live_circulation_cells(
         return set(graph.nodes())
 
     rev = _reverse_adjacency(graph)
-    core = _main_core(graph, rev, starts)
+    core = _main_core(graph, rev, starts, warehouse)
     return _reachable_reverse(rev, core)
 
 
@@ -308,7 +347,7 @@ def restrict_to_live_circulation(
         return graph
 
     rev = _reverse_adjacency(graph)
-    core = _main_core(graph, rev, starts)
+    core = _main_core(graph, rev, starts, warehouse)
     vivo = _reachable_reverse(rev, core)
 
     grupos = [vivo]

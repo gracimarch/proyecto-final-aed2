@@ -157,6 +157,21 @@ class RouteResult:
 # 2. Zona de despacho
 # ===========================================================================
 
+def outbound_dispatch_zones(warehouse: Warehouse) -> list[DispatchZone]:
+    """
+    Zonas de despacho habilitadas para expedición (puerta OUTBOUND o AMBOS).
+    Si el warehouse solo tuviera zonas INBOUND, devuelve todas como fallback.
+    """
+    zones = list(warehouse.dispatch_zones)
+    if not zones:
+        return []
+    door_tipos = {d.door_id: d.tipo for d in warehouse.doors}
+    expedicion = [
+        z for z in zones if door_tipos.get(z.puerta_id) in ("OUTBOUND", "AMBOS")
+    ]
+    return expedicion if expedicion else zones
+
+
 def default_dispatch_zone(warehouse: Warehouse) -> DispatchZone:
     """
     Zona de despacho por defecto: la primera cuya puerta sea OUTBOUND o AMBOS
@@ -165,14 +180,9 @@ def default_dispatch_zone(warehouse: Warehouse) -> DispatchZone:
     Raises:
         ValueError: Si el warehouse no tiene zonas de despacho.
     """
-    zones = warehouse.dispatch_zones
+    zones = outbound_dispatch_zones(warehouse)
     if len(zones) == 0:
         raise ValueError("El warehouse no tiene zonas de despacho.")
-
-    for zone in zones:
-        for door in warehouse.doors:
-            if door.door_id == zone.puerta_id and door.tipo in ("OUTBOUND", "AMBOS"):
-                return zone
     return zones[0]
 
 
@@ -397,14 +407,14 @@ def _zones_with_room(
     peso: float,
 ) -> dict[tuple[int, int], DispatchZone]:
     """
-    Celdas de acceso de las zonas donde todavía entran `peso` kg, cada una
-    con su zona: {celda: zona}.
+    Celdas de acceso de las zonas de expedición donde todavía entran `peso` kg,
+    cada una con su zona: {celda: zona}.
 
     `ocupado` dice cuántos kg tiene cada zona (zone_id -> kg) contando lo
     que ya se descargó en este recorrido.
     """
     destinos = {}
-    for zone in warehouse.dispatch_zones:
+    for zone in outbound_dispatch_zones(warehouse):
         if ocupado[zone.zone_id] + peso <= zone.peso_max_kg:
             for celda in dispatch_access_cells(zone, warehouse, graph):
                 if celda not in destinos:
@@ -724,6 +734,9 @@ def validate_reachability(
     """
     if zone is None:
         zone = default_dispatch_zone(warehouse)
+        zonas_a_validar = outbound_dispatch_zones(warehouse)
+    else:
+        zonas_a_validar = [zone]
 
     acceso = dispatch_access_cells(zone, warehouse, graph)
     if len(acceso) == 0:
@@ -733,6 +746,16 @@ def validate_reachability(
 
     ida = bfs_distances(graph, set(acceso))
     vuelta = bfs_distances(_reverse_graph(graph), set(acceso))
+
+    for otra_zona in zonas_a_validar:
+        if otra_zona.zone_id == zone.zone_id:
+            continue
+        acceso_otra = dispatch_access_cells(otra_zona, warehouse, graph)
+        if not any(c in ida and c in vuelta for c in acceso_otra):
+            raise ValueError(
+                f"La zona de despacho '{otra_zona.zone_id}' no tiene conexión "
+                f"de ida y vuelta con '{zone.zone_id}'."
+            )
 
     inalcanzables = []
     for product_id in sorted(warehouse.products):

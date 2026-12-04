@@ -138,7 +138,7 @@ def validate_scenario(data) -> dict:
     try:
         warehouse = Warehouse.from_dict(data)
         manager = WaveManager.from_dict(data, warehouse)
-    except (KeyError, ValueError, TypeError, AttributeError) as e:
+    except (KeyError, ValueError, TypeError, AttributeError, IndexError) as e:
         errores.append(_error_message(e))
     else:
         for order, motivo in manager.unprocessable_orders:

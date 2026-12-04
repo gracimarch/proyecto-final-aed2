@@ -2,6 +2,7 @@ import json
 import unittest
 
 from algorithms.graph_builder import generate_graph
+from models.order import Order, OrderItem
 from models.picker import Picker
 from models.product import Product
 from models.warehouse import (
@@ -149,6 +150,34 @@ class TestPuertasConZona(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             Warehouse.from_dict(data)
+
+    def test_validaciones_faltantes_en_modelos(self):
+        with self.assertRaises(ValueError):
+            DispatchZone("Z_BAD", "DOOR_1", 3, 1, 2, 2, 0.0)
+
+        with self.assertRaises(ValueError):
+            Product("P_ZERO", "Zero", "R1", [1, 4, 1], 5, 0.0)
+
+        with self.assertRaises(ValueError):
+            Product("P_BOOL", "Bool", "R1", [1, 4, 1], True, 1.0)
+
+        p_ok = Product("P_OK", "OK", "R1", [1, 4, 1], 5, 1.0)
+        with self.assertRaises(ValueError):
+            Order("O_FLOAT", [OrderItem(p_ok, 1)], 3.5)
+
+        wh = Warehouse("WH_VAL", 10, 10)
+        wh.add_door(Door("D1", (4, 0), "OUTBOUND"))
+        wh.add_dispatch_zone(DispatchZone("Z1", "D1", 3, 1, 3, 2, 100.0))
+        wh.add_rack(Rack("R1", 1, 4, 2, 2))
+        with self.assertRaises(KeyError):
+            wh.add_product(Product("P_NORACK", "NoRack", "NO_EXISTE", [1, 4, 1], 5, 1.0))
+        with self.assertRaises(ValueError):
+            wh.add_product(Product("P_OUT", "Out", "R1", [8, 8, 1], 5, 1.0))
+
+        pk = Picker("PK_BAD", (0, 2), 50.0)
+        pk.posicion_actual = (1, 4)  # celda de rack
+        with self.assertRaises(ValueError):
+            wh.add_picker(pk)
 
 
 if __name__ == "__main__":

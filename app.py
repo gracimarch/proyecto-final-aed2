@@ -94,8 +94,17 @@ def _build_manager(data: dict, estrategia_wave: str = "por_cercania") -> tuple[W
     warehouse = _build_warehouse(data)
     manager = _build_wave_manager(data, warehouse)
     manager.generate_waves(estrategia_wave=estrategia_wave)
-    manager.assign_pickers()
     return warehouse, manager
+
+
+def _parse_json_object():
+    """Lee el cuerpo JSON de forma segura y valida que sea un objeto."""
+    body = request.get_json(silent=True)
+    if body is None:
+        return None, (jsonify({"error": "El cuerpo de la peticion debe ser JSON."}), 400)
+    if not isinstance(body, dict):
+        return None, (jsonify({"error": "El cuerpo de la peticion debe ser un objeto JSON."}), 400)
+    return body, None
 
 
 # ---------------------------------------------------------------------------
@@ -222,14 +231,14 @@ def api_waves_generate():
     Respuesta de error (400):
     { "error": "mensaje explicativo" }
     """
-    data = request.get_json()
-    if data is None:
-        return jsonify({"error": "El cuerpo de la peticion debe ser JSON."}), 400
+    data, err = _parse_json_object()
+    if err is not None:
+        return err
 
     try:
         estrategia_wave = data.get("estrategia_wave", "por_cercania")
         warehouse, manager = _build_manager(data, estrategia_wave)
-    except (ValueError, KeyError) as e:
+    except (ValueError, KeyError, TypeError, AttributeError, IndexError) as e:
         return jsonify({"error": str(e)}), 400
 
     waves_dict = []
@@ -311,13 +320,13 @@ def api_waves_compare():
     Respuesta de error (400):
     { "error": "mensaje explicativo" }
     """
-    body = request.get_json()
-    if body is None:
-        return jsonify({"error": "El cuerpo de la peticion debe ser JSON."}), 400
+    body, err = _parse_json_object()
+    if err is not None:
+        return err
 
     escenario = body.get("escenario")
-    if escenario is None:
-        return jsonify({"error": "Falta la clave 'escenario' en el cuerpo."}), 400
+    if not isinstance(escenario, dict):
+        return jsonify({"error": "La clave 'escenario' debe ser un objeto JSON."}), 400
 
     comparacion = []
     for estrategia in ("por_pedido", "por_cercania", "solo_cercania"):
@@ -373,7 +382,7 @@ def api_waves_compare():
                 "promedio_unidades_por_wave": round(total_unidades / len(waves_info), 2) if len(waves_info) > 0 else 0,
                 "waves": waves_info,
             })
-        except (ValueError, KeyError) as e:
+        except (ValueError, KeyError, TypeError, AttributeError, IndexError) as e:
             return jsonify({"error": f"Estrategia '{estrategia}': {str(e)}"}), 400
 
     # Marcar si todos los modos dieron exactamente el mismo resultado, para
@@ -420,9 +429,9 @@ def api_routes_plan():
     Respuesta de error (400):
     { "error": "mensaje explicativo" }
     """
-    body = request.get_json()
-    if body is None:
-        return jsonify({"error": "El cuerpo de la peticion debe ser JSON."}), 400
+    body, err = _parse_json_object()
+    if err is not None:
+        return err
 
     escenario  = body.get("escenario")
     wave_id    = body.get("wave_id")
@@ -430,14 +439,14 @@ def api_routes_plan():
     buscador   = body.get("buscador",   "bfs")
     estrategia_wave = body.get("estrategia_wave", "por_cercania")
 
-    if escenario is None:
-        return jsonify({"error": "Falta la clave 'escenario' en el cuerpo."}), 400
+    if not isinstance(escenario, dict):
+        return jsonify({"error": "La clave 'escenario' debe ser un objeto JSON."}), 400
     if wave_id is None:
         return jsonify({"error": "Falta la clave 'wave_id' en el cuerpo."}), 400
 
     try:
         warehouse, manager = _build_manager(escenario, estrategia_wave)
-    except (ValueError, KeyError) as e:
+    except (ValueError, KeyError, TypeError, AttributeError, IndexError) as e:
         return jsonify({"error": str(e)}), 400
 
     wave = _find_wave(manager, wave_id)
@@ -448,7 +457,7 @@ def api_routes_plan():
         graph     = manager.graph
         resultado = plan_route(wave, warehouse, graph, estrategia, buscador,
                                inicio=_picker_start(wave))
-    except (ValueError, KeyError) as e:
+    except (ValueError, KeyError, TypeError, AttributeError, IndexError) as e:
         return jsonify({"error": str(e)}), 400
 
     return jsonify(resultado.to_dict())
@@ -480,17 +489,17 @@ def api_routes_compare():
     Respuesta de error (400):
     { "error": "mensaje explicativo" }
     """
-    body = request.get_json()
-    if body is None:
-        return jsonify({"error": "El cuerpo de la peticion debe ser JSON."}), 400
+    body, err = _parse_json_object()
+    if err is not None:
+        return err
 
     escenario = body.get("escenario")
     wave_id   = body.get("wave_id")
     buscador  = body.get("buscador", "bfs")
     todas     = body.get("todas_combinaciones", False) or body.get("all_combinations", False)
 
-    if escenario is None:
-        return jsonify({"error": "Falta la clave 'escenario' en el cuerpo."}), 400
+    if not isinstance(escenario, dict):
+        return jsonify({"error": "La clave 'escenario' debe ser un objeto JSON."}), 400
 
     if todas:
         try:
@@ -519,7 +528,7 @@ def api_routes_compare():
                 "total_waves": total_waves,
                 "combinaciones": combinaciones_resultado,
             })
-        except (ValueError, KeyError) as e:
+        except (ValueError, KeyError, TypeError, AttributeError, IndexError) as e:
             return jsonify({"error": str(e)}), 400
 
     if wave_id is None:
@@ -527,7 +536,7 @@ def api_routes_compare():
 
     try:
         warehouse, manager = _build_manager(escenario)
-    except (ValueError, KeyError) as e:
+    except (ValueError, KeyError, TypeError, AttributeError, IndexError) as e:
         return jsonify({"error": str(e)}), 400
 
     wave = _find_wave(manager, wave_id)
@@ -542,7 +551,7 @@ def api_routes_compare():
             "wave_id": wave_id,
             "combinaciones": [r.to_dict() for r in combinaciones]
         })
-    except (ValueError, KeyError) as e:
+    except (ValueError, KeyError, TypeError, AttributeError, IndexError) as e:
         return jsonify({"error": str(e)}), 400
 
 
@@ -574,9 +583,9 @@ def api_simulacion():
     Respuesta de error (400):
     { "error": "mensaje explicativo" }
     """
-    body = request.get_json()
-    if body is None:
-        return jsonify({"error": "El cuerpo de la peticion debe ser JSON."}), 400
+    body, err = _parse_json_object()
+    if err is not None:
+        return err
 
     escenario  = body.get("escenario")
     estrategia = body.get("estrategia", "cercania")
@@ -584,10 +593,12 @@ def api_simulacion():
     velocidad  = body.get("velocidad", 1)   # multiplicador de ticks por frame (1..10)
     estrategia_wave = body.get("estrategia_wave", "por_cercania")
 
-    if escenario is None:
-        return jsonify({"error": "Falta la clave 'escenario' en el cuerpo."}), 400
+    if not isinstance(escenario, dict):
+        return jsonify({"error": "La clave 'escenario' debe ser un objeto JSON."}), 400
 
     try:
+        if isinstance(velocidad, bool):
+            raise ValueError("La velocidad debe ser un entero entre 1 y 10.")
         velocidad = int(velocidad)
         if velocidad < 1 or velocidad > 10:
             raise ValueError("La velocidad debe estar entre 1 y 10.")
@@ -601,7 +612,7 @@ def api_simulacion():
             speed_multiplier=velocidad,
         )
         simulacion.run()
-    except (ValueError, KeyError) as e:
+    except (ValueError, KeyError, TypeError, AttributeError, IndexError) as e:
         return jsonify({"error": str(e)}), 400
 
     return jsonify(simulacion.to_dict())

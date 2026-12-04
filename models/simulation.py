@@ -30,9 +30,9 @@ import time
 from collections import deque
 
 from algorithms.graph import bfs_to_any
-from algorithms.routing import plan_route, plan_unloading, graph_without
+from algorithms.routing import plan_route, plan_unloading, graph_without, outbound_dispatch_zones
 
-from models.picker import Picker
+from models.picker import Picker, PickerStatus
 from models.warehouse import DispatchZone, Warehouse
 from models.wave import WaveStatus
 from models.wave_manager import WaveManager
@@ -549,6 +549,8 @@ class Simulation:
                     continue  # no volver atrás sobre el origen
                 ocupante2 = self._picker_en_celda(cand, destino)
                 if ocupante2 is None:
+                    if self._picker_at_posicion(cand) is not None:
+                        continue
                     # Celda libre encontrada: armar la cadena.
                     # picker_libre va a la posición del primero de la cadena.
                     # Cada picker intermedio va a la posición del siguiente.
@@ -817,7 +819,11 @@ class Simulation:
                             continue
                         # 4. Si ni siquiera se puede retroceder: intentar
                         #    desvío inmediato para romper el deadlock.
-                        if self._detour(b, self.tasks[b.picker_id]):
+                        if (
+                            b.picker_id in self.tasks
+                            and not self._puede_apartarse(b)
+                            and self._detour(b, self.tasks[b.picker_id])
+                        ):
                             hubo_cambio = True
                             continue
                         # 5. Nada funciona: a espera.
@@ -1116,6 +1122,9 @@ class Simulation:
             if celda != picker.posicion_actual:
                 bloqueadas.add(celda)
 
+        if not picker.plan:
+            return False
+
         importantes = set()
         for celda in task.paradas:
             importantes.add(celda)
@@ -1249,6 +1258,23 @@ class Simulation:
                         else:
                             self._emit_wait(picker, task)
                         continue
+                elif len(picker.carga) > 0:
+                    # La zona se llenó mientras caminaba: recalcular descarga
+                    # antes de volver a las paradas pendientes.
+                    stats = {"nodos_expandidos": 0}
+                    try:
+                        path, descargas = plan_unloading(
+                            self.warehouse, self.graph, celda, picker.carga, self.buscador, stats
+                        )
+                        self.nodos_expandidos = self.nodos_expandidos + stats["nodos_expandidos"]
+                        task.descargas = [(c, zid) for c, zid, _ in descargas]
+                        self._change_route(picker, task, path)
+                    except ValueError:
+                        self._emit_wait(picker, task)
+                    continue
+                else:
+                    task.descarga_intermedia = False
+                    task.descargas = list(task.descargas_originales)
 
             # ------------------------------------------------------------------
             # 2. Recoger los productos de esta parada.
@@ -1256,20 +1282,23 @@ class Simulation:
             #    capacidad restante del picker. Si no cabe, el picker debe
             #    ir a descargar antes de seguir recogiendo (Solución 4).
             # ------------------------------------------------------------------
-            if celda in task.paradas:
+            if (
+                not task.descarga_intermedia
+                and picker.picker_id not in self.recogiendo
+                and celda in task.paradas
+            ):
                 recogidos = []
                 recogidos_items = []    # detalle con cantidades para actualizar el stock en el front
                 mayor_altura = 0    # costo_altura del producto más alto de la parada
-                items_en_parada = []
-                for item in task.wave.get_items():
-                    if item.product.product_id in task.paradas[celda]:
-                        items_en_parada.append(item)
+                items_en_parada = [
+                    item for item in task.wave.get_items()
+                    if item.product.product_id in task.paradas[celda]
+                    and not picker._already_picked(item)
+                ]
 
-                hubo_no_cabe = False
                 for item in items_en_parada:
                     if picker.carried_weight + item.total_weight > picker.capacidad_carga_kg:
-                        hubo_no_cabe = True
-                        break
+                        continue
                     picker.pick(item)
                     recogidos.append(item.product.product_id)
                     recogidos_items.append({
@@ -1292,10 +1321,16 @@ class Simulation:
                     })
 
                 # ¿Quedan ítems sin recoger en esta parada?
-                recogidos_set = set(recogidos)
-                quedan = [pid for pid in task.paradas[celda] if pid not in recogidos_set]
+                restantes_items = [
+                    item for item in items_en_parada
+                    if not picker._already_picked(item)
+                ]
+                quedan = list(dict.fromkeys(
+                    item.product.product_id for item in restantes_items
+                ))
 
                 if quedan:
+                    task.paradas[celda] = quedan
                     # Si no pudo recoger nada teniendo las manos vacías,
                     # el ítem supera su capacidad y no puede completarlo.
                     if len(picker.carga) == 0:
@@ -1311,13 +1346,11 @@ class Simulation:
                         path, descargas = plan_unloading(
                             self.warehouse, self.graph, celda, picker.carga, self.buscador, stats
                         )
-                        picker.change_route(path)
-                        task.ruta = path
-                        task.paso = 0
                         task.descargas = []
                         for celda_zona, zone_id, product_ids in descargas:
                             task.descargas.append((celda_zona, zone_id))
                         task.descarga_intermedia = True
+                        self._change_route(picker, task, path)
                         self.nodos_expandidos = self.nodos_expandidos + stats["nodos_expandidos"]
                         continue
                     except ValueError:
@@ -1343,6 +1376,19 @@ class Simulation:
             #    (por colisiones o porque el picker se llenó y tuvo que ir a
             #    descargar), recalculamos un camino hacia esas paradas.
             # ------------------------------------------------------------------
+            if picker.route_finished and task.descarga_intermedia and len(picker.carga) > 0:
+                stats = {"nodos_expandidos": 0}
+                try:
+                    path, descargas = plan_unloading(
+                        self.warehouse, self.graph, celda, picker.carga, self.buscador, stats
+                    )
+                    self.nodos_expandidos = self.nodos_expandidos + stats["nodos_expandidos"]
+                    task.descargas = [(c, zid) for c, zid, _ in descargas]
+                    self._change_route(picker, task, path)
+                except ValueError:
+                    self._emit_wait(picker, task)
+                continue
+
             if picker.route_finished and len(task.paradas) > 0:
                 stats = {"nodos_expandidos": 0}
                 paradas_celdas = set(task.paradas.keys())
@@ -1372,7 +1418,7 @@ class Simulation:
             # ------------------------------------------------------------------
             if len(task.paradas) == 0 and len(picker.carga) > 0:
                 descargado_algo = False
-                for zona in self.warehouse.dispatch_zones:
+                for zona in outbound_dispatch_zones(self.warehouse):
                     if picker.can_unload(zona):
                         self._emit_descarga(picker, task, zona)
                         descargado_algo = True
@@ -1554,7 +1600,15 @@ class Simulation:
         de forma independiente.
         """
         for wave in self.manager.get_waves():
-            if not wave.pickers or wave.status != WaveStatus.ABIERTA:
+            if not wave.pickers:
+                continue
+            es_nueva = wave.status == WaveStatus.ABIERTA
+            es_reanudada = (
+                wave.status == WaveStatus.EN_PROCESO
+                and all(p.picker_id not in self.tasks for p in wave.pickers)
+                and all(p.status == PickerStatus.ASIGNADO for p in wave.pickers)
+            )
+            if not es_nueva and not es_reanudada:
                 continue
 
             pickers = wave.pickers
@@ -1583,7 +1637,8 @@ class Simulation:
             # La ruta guardada en la wave es la del primer picker (visualización)
             primera_ruta = next(iter(rutas_por_picker.values()))
             wave.set_route(primera_ruta.path)
-            wave.start()
+            if wave.status == WaveStatus.ABIERTA:
+                wave.start()
 
             for picker in pickers:
                 if picker.picker_id not in rutas_por_picker:
