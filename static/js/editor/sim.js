@@ -128,10 +128,23 @@ let _simParams = null;
 
 
 // ---------------------------------------------------------------------------
-// Referencias a elementos DOM del panel derecho
+// Referencias a elementos DOM del panel derecho (con caché)
 // ---------------------------------------------------------------------------
 
-function _dom(id) { return document.getElementById(id); }
+const _domCache = new Map();
+function _dom(id) {
+    const cached = _domCache.get(id);
+    if (cached && cached.isConnected) return cached;
+    const el = document.getElementById(id);
+    if (el) _domCache.set(id, el);
+    return el;
+}
+
+const _collectedKeys = new Set();
+let _collectedCount = 0;
+let _hasCompareStrategies = false;
+let _hasCompareWaves = false;
+let _lastCompareTab = 'strategies';
 
 
 // ---------------------------------------------------------------------------
@@ -1036,22 +1049,27 @@ async function simCompareWaves() {
 
 function _renderMetrics(m) {
     const set = (id, val) => { const el = _dom(id); if (el) el.textContent = val; };
+    const dist = m.distancia_total + ' celdas';
     set('metric-ticks', m.ticks);
-    set('metric-distance', m.distancia_total + ' celdas');
+    set('metric-distance', dist);
     set('metric-nodes', m.nodos_visitados);
     set('metric-edges', m.aristas_recorridas);
     set('metric-expanded', m.nodos_expandidos);
     set('metric-time', m.tiempo_ms.toFixed(2) + ' ms');
+    set('sim-mini-ticks', m.ticks);
+    set('sim-mini-distance', dist);
 }
 
 function _clearMetrics() {
-    ['metric-ticks', 'metric-distance', 'metric-nodes', 'metric-edges', 'metric-expanded', 'metric-time'].forEach(id => {
+    ['metric-ticks', 'metric-distance', 'metric-nodes', 'metric-edges', 'metric-expanded', 'metric-time', 'sim-mini-ticks', 'sim-mini-distance'].forEach(id => {
         const el = _dom(id);
         if (el) el.textContent = '—';
     });
 }
 
 function _clearCollected() {
+    _collectedKeys.clear();
+    _collectedCount = 0;
     const list = _dom('collected-list');
     if (list) list.innerHTML = '<p class="empty-msg">Ninguno todavía.</p>';
     _updateCollectedTotal();
@@ -1059,10 +1077,8 @@ function _clearCollected() {
 
 /** Actualiza el contador del encabezado del panel. */
 function _updateCollectedTotal() {
-    const list = _dom('collected-list');
     const total = _dom('collected-total');
-    if (!list || !total) return;
-    total.textContent = list.querySelectorAll('.collected-item').length;
+    if (total) total.textContent = _collectedCount;
 }
 
 /**
@@ -1107,13 +1123,20 @@ function _addCollectedProducts(productIds, waveId) {
     if (!inner) return;
 
     const sc = _getScenario();
-    const allProducts = sc ? sc.getAllProducts() : [];
+    const productMap = new Map();
+    if (sc) {
+        for (const pr of sc.getAllProducts()) productMap.set(pr.id, pr);
+    }
 
+    let added = false;
     for (const pid of productIds) {
         const key = waveId + '::' + pid;
-        if (list.querySelector('[data-key="' + key + '"]')) continue;
+        if (_collectedKeys.has(key)) continue;
+        _collectedKeys.add(key);
+        _collectedCount++;
+        added = true;
 
-        const product = allProducts.find(pr => pr.id === pid);
+        const product = productMap.get(pid);
         const nombre = product ? product.name : pid;
 
         const item = document.createElement('div');
@@ -1135,13 +1158,14 @@ function _addCollectedProducts(productIds, waveId) {
     }
 
     // Contador de la tarjeta (productos distintos recogidos de esa wave).
-    const countEl = card.querySelector('.collected-wave__count');
-    if (countEl) {
-        const n = inner.querySelectorAll('.collected-item').length;
-        countEl.textContent = n + (n === 1 ? ' producto' : ' productos');
+    if (added) {
+        const countEl = card.querySelector('.collected-wave__count');
+        if (countEl) {
+            const n = inner.children.length;
+            countEl.textContent = n + (n === 1 ? ' producto' : ' productos');
+        }
+        _updateCollectedTotal();
     }
-
-    _updateCollectedTotal();
 }
 
 function _renderComparison(datos, options = {}) {
@@ -1223,6 +1247,9 @@ function _renderComparison(datos, options = {}) {
             </thead>
             <tbody>${filas}</tbody>
         </table>`;
+
+    _hasCompareStrategies = true;
+    simOpenCompareModal('strategies');
 }
 
 /**
@@ -1308,6 +1335,9 @@ function _renderWaveComparison(datos) {
         ${igual}
         <div class="wave-compare-grid">${tablas}</div>
     `;
+
+    _hasCompareWaves = true;
+    simOpenCompareModal('waves');
 }
 
 // ---------------------------------------------------------------------------
@@ -1362,6 +1392,12 @@ function simReset() {
 
     const compareWavesResult = _dom('compare-waves-result');
     if (compareWavesResult) compareWavesResult.innerHTML = '';
+
+    _hasCompareStrategies = false;
+    _hasCompareWaves = false;
+    const reopenBtn = _dom('btn-open-compare-modal');
+    if (reopenBtn) reopenBtn.disabled = true;
+    simCloseCompareModal();
 
     _clearRoutesFromRenderer();
     _renderFleetStatus();
@@ -1779,6 +1815,7 @@ async function simRestoreState(estado) {
         if (label) label.textContent = `${estado.velocidad}×`;
     }
 
+    if (typeof updateWaveConfigSummary === 'function') updateWaveConfigSummary();
     const wavesOk = await simGenerateWaves();
     if (!wavesOk || estado.frame == null) return;
 
@@ -1849,7 +1886,66 @@ document.addEventListener('DOMContentLoaded', () => {
             speedLabel.textContent = `${e.target.value}×`;
         });
     }
+
+    // Pestañas del panel derecho (Simulación / Métricas / Recogidos)
+    document.querySelectorAll('.sidebar-tab[data-rtab]').forEach(tab => {
+        tab.addEventListener('click', () => simSwitchRightTab(tab.dataset.rtab));
+    });
+
+    // Modal de comparación
+    _dom('btn-open-compare-modal')?.addEventListener('click', () => simOpenCompareModal(_lastCompareTab));
+    _dom('btn-close-compare')?.addEventListener('click', simCloseCompareModal);
+    _dom('btn-close-compare-top')?.addEventListener('click', simCloseCompareModal);
+    _dom('modal-compare')?.addEventListener('click', (e) => {
+        if (e.target.classList?.contains('modal__overlay')) simCloseCompareModal();
+    });
+    document.querySelectorAll('.compare-modal-tab[data-ctab]').forEach(btn => {
+        btn.addEventListener('click', () => _switchCompareModalTab(btn.dataset.ctab));
+    });
 });
+
+function simSwitchRightTab(tabName) {
+    document.querySelectorAll('.sidebar-tab[data-rtab]').forEach(tab => {
+        const active = tab.dataset.rtab === tabName;
+        tab.classList.toggle('active', active);
+        tab.setAttribute('aria-selected', String(active));
+    });
+    document.querySelectorAll('.rtab-pane').forEach(pane => {
+        pane.classList.toggle('active', pane.id === `rtab-${tabName}`);
+    });
+}
+
+function _switchCompareModalTab(tabName) {
+    _lastCompareTab = tabName;
+    const stratEl = _dom('compare-result');
+    const wavesEl = _dom('compare-waves-result');
+    const titleEl = _dom('modal-compare-title');
+    if (stratEl) stratEl.style.display = tabName === 'strategies' ? '' : 'none';
+    if (wavesEl) wavesEl.style.display = tabName === 'waves' ? '' : 'none';
+    if (titleEl) {
+        titleEl.textContent = tabName === 'waves'
+            ? 'Comparación de modos de armado de waves'
+            : 'Comparación de estrategias y algoritmos';
+    }
+    document.querySelectorAll('.compare-modal-tab[data-ctab]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.ctab === tabName);
+    });
+}
+
+function simOpenCompareModal(tabName = 'strategies') {
+    const modal = _dom('modal-compare');
+    if (!modal) return;
+    const tabsBar = _dom('compare-modal-tabs');
+    const reopenBtn = _dom('btn-open-compare-modal');
+    if (reopenBtn) reopenBtn.disabled = !(_hasCompareStrategies || _hasCompareWaves);
+    if (tabsBar) tabsBar.style.display = (_hasCompareStrategies && _hasCompareWaves) ? 'inline-flex' : 'none';
+    _switchCompareModalTab(tabName);
+    modal.classList.add('open');
+}
+
+function simCloseCompareModal() {
+    _dom('modal-compare')?.classList.remove('open');
+}
  // ================================================================
  // Detalle de wave (consultar) — modal con productos, pedidos y pickers
  // ================================================================
